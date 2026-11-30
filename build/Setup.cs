@@ -1,4 +1,4 @@
-// SomniumCompanionSetup.exe : installateur (et desinstallateur) de Somnium Companion.
+﻿// SomniumCompanionSetup.exe : installateur (et desinstallateur) de Somnium Companion.
 // Sans droits administrateur : installe pour l'utilisateur courant.
 //   (rien)            : fenetre d'installation
 //   /silent [/dir=X] [/nodesktop] : installation sans fenetre
@@ -12,7 +12,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("Installation de Somnium Companion")]
+[assembly: AssemblyTitle("Somnium Companion Setup")]
 [assembly: AssemblyProduct("Somnium Companion")]
 
 static class Setup
@@ -53,7 +53,7 @@ static class Setup
     {
         using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
         {
-            if (s == null) throw new Exception("Ressource manquante : " + name);
+            if (s == null) throw new Exception("Missing resource: " + name);
             using (MemoryStream ms = new MemoryStream()) { s.CopyTo(ms); return ms.ToArray(); }
         }
     }
@@ -65,7 +65,7 @@ static class Setup
         l.TargetPath = exe;
         l.WorkingDirectory = dir;
         l.IconLocation = exe + ",0";
-        l.Description = "Crée et gère des projets Unity pour Somnium Space";
+        l.Description = "Create and manage Unity projects for Somnium Space";
         l.Save();
     }
 
@@ -85,8 +85,8 @@ static class Setup
         Directory.CreateDirectory(dir);
         string exe = Path.Combine(dir, ExeName);
         try { File.WriteAllBytes(exe, ReadResource("App.exe")); }
-        catch (IOException) { throw new Exception("Somnium Companion est ouvert. Ferme-le, puis réessaie."); }
-        catch (UnauthorizedAccessException) { throw new Exception("Impossible d'écrire dans ce dossier :\n" + dir + "\n\nChoisis un autre dossier."); }
+        catch (IOException) { throw new Exception("Somnium Companion is running. Close it, then try again."); }
+        catch (UnauthorizedAccessException) { throw new Exception("Cannot write to this folder:\n" + dir + "\n\nChoose another folder."); }
 
         string un = Path.Combine(dir, UninstName);
         if (!string.Equals(SelfPath, un, StringComparison.OrdinalIgnoreCase)) File.Copy(SelfPath, un, true);
@@ -115,10 +115,10 @@ static class Setup
         string dir = Path.GetDirectoryName(SelfPath);
         if (!File.Exists(Path.Combine(dir, ExeName)))
         {
-            MessageBox.Show("Somnium Companion n'est pas installé dans ce dossier.", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("Somnium Companion is not installed in this folder.", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 1;
         }
-        if (!silent && MessageBox.Show("Désinstaller Somnium Companion ?\n\nTes projets, les SDK téléchargés et tes réglages sont conservés.",
+        if (!silent && MessageBox.Show("Uninstall Somnium Companion?\n\nYour projects, downloaded SDKs and settings are kept.",
                 AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return 0;
         string tmp = Path.Combine(Path.GetTempPath(), "SomniumCompanionUninstall.exe");
         File.Copy(SelfPath, tmp, true);
@@ -143,12 +143,12 @@ static class Setup
                 }
                 catch (Exception ex) { last = ex; Thread.Sleep(300); }
             }
-            if (last != null) throw new Exception("Somnium Companion est ouvert. Ferme-le, puis réessaie.");
+            if (last != null) throw new Exception("Somnium Companion is running. Close it, then try again.");
             try { Directory.Delete(dir, false); } catch { }
             foreach (string lnk in new string[] { StartMenuLnk, DesktopLnk })
                 if (File.Exists(lnk) && ShortcutTarget(lnk).StartsWith(dir, StringComparison.OrdinalIgnoreCase)) File.Delete(lnk);
             Registry.CurrentUser.DeleteSubKey(RegKey, false);
-            if (!silent) MessageBox.Show("Somnium Companion est désinstallé.\n\nTes projets, les SDK et tes réglages n'ont pas été touchés.",
+            if (!silent) MessageBox.Show("Somnium Companion has been uninstalled.\n\nYour projects, SDKs and settings were not touched.",
                 AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
@@ -170,7 +170,7 @@ static class Setup
         Application.EnableVisualStyles();
         Font font = new Font("Segoe UI", 9.5f);
         Form f = new Form();
-        f.Text = "Installation de Somnium Companion";
+        f.Text = "Somnium Companion Setup";
         f.Font = font;
         f.ClientSize = new Size(540, 270);
         f.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -193,12 +193,12 @@ static class Setup
         title.Font = new Font("Segoe UI", 16f, FontStyle.Bold);
         title.SetBounds(104, 22, 420, 34);
         Label sub = new Label();
-        sub.Text = "Crée et gère des projets Unity pour Somnium Space.";
+        sub.Text = "Create and manage Unity projects for Somnium Space.";
         sub.ForeColor = Color.FromArgb(170, 170, 170);
         sub.SetBounds(106, 58, 420, 22);
 
         Label lblDir = new Label();
-        lblDir.Text = "Dossier d'installation";
+        lblDir.Text = "Install folder";
         lblDir.SetBounds(24, 108, 300, 20);
         TextBox txt = new TextBox();
         txt.Text = DefaultDir();
@@ -207,34 +207,34 @@ static class Setup
         txt.ForeColor = Color.FromArgb(235, 235, 235);
         txt.BorderStyle = BorderStyle.FixedSingle;
         Button browse = new Button();
-        browse.Text = "Parcourir...";
+        browse.Text = "Browse...";
         browse.SetBounds(420, 129, 96, 27);
         browse.FlatStyle = FlatStyle.System;
         browse.Click += delegate
         {
             using (FolderBrowserDialog fb = new FolderBrowserDialog())
             {
-                fb.Description = "Choisis le dossier où installer Somnium Companion";
+                fb.Description = "Choose where to install Somnium Companion";
                 if (fb.ShowDialog(f) == DialogResult.OK)
                     txt.Text = fb.SelectedPath.EndsWith(AppName, StringComparison.OrdinalIgnoreCase) ? fb.SelectedPath : Path.Combine(fb.SelectedPath, AppName);
             }
         };
 
         CheckBox chkDesk = new CheckBox();
-        chkDesk.Text = "Créer un raccourci sur le bureau";
+        chkDesk.Text = "Create a desktop shortcut";
         chkDesk.Checked = true;
         chkDesk.SetBounds(24, 170, 300, 24);
         CheckBox chkRun = new CheckBox();
-        chkRun.Text = "Lancer Somnium Companion à la fin";
+        chkRun.Text = "Launch Somnium Companion when done";
         chkRun.Checked = true;
         chkRun.SetBounds(24, 194, 300, 24);
 
         Button ok = new Button();
-        ok.Text = "Installer";
+        ok.Text = "Install";
         ok.SetBounds(310, 226, 100, 30);
         ok.FlatStyle = FlatStyle.System;
         Button cancel = new Button();
-        cancel.Text = "Annuler";
+        cancel.Text = "Cancel";
         cancel.SetBounds(416, 226, 100, 30);
         cancel.FlatStyle = FlatStyle.System;
         cancel.Click += delegate { f.Close(); };
@@ -243,12 +243,12 @@ static class Setup
             try
             {
                 string dir = txt.Text.Trim();
-                if (dir.Length < 4 || !Path.IsPathRooted(dir)) throw new Exception("Indique un dossier complet, par exemple D:\\Outils\\Somnium Companion.");
+                if (dir.Length < 4 || !Path.IsPathRooted(dir)) throw new Exception("Enter a full folder path, for example D:\\Tools\\Somnium Companion.");
                 f.Cursor = Cursors.WaitCursor;
                 Install(dir, chkDesk.Checked);
                 f.Cursor = Cursors.Default;
                 if (chkRun.Checked) Process.Start(Path.Combine(Path.GetFullPath(dir), ExeName));
-                else MessageBox.Show(f, "Somnium Companion est installé.\n\nTu le trouves dans le menu Démarrer.", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else MessageBox.Show(f, "Somnium Companion is installed.\n\nYou can find it in the Start menu.", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 f.Close();
             }
             catch (Exception ex)

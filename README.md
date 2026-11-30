@@ -1,39 +1,39 @@
 # Somnium Companion
 
-Un petit lanceur Windows pour créer et gérer des projets Unity basés sur le SDK de Somnium Space, dans l'esprit du Creator Companion de VRChat.
+A small Windows launcher to create and manage Unity projects based on the Somnium Space SDK, in the spirit of the VRChat Creator Companion.
 
 ![logo](build/icon-preview.png)
 
-> Outil non officiel, fait par un fan. Aucun lien avec Somnium Space ni avec VRChat.
-> Il ne contient aucun fichier du SDK : il le télécharge depuis l'adresse officielle de Somnium.
+> Unofficial, fan-made tool. Not affiliated with Somnium Space or VRChat.
+> It does not contain any SDK files: it downloads the SDK from Somnium's official address.
 
-## Installer
+## Install
 
-1. Ouvre la page [Releases](../../releases/latest).
-2. Télécharge `SomniumCompanionSetup.exe` et lance-le.
-3. Windows peut afficher « Windows a protégé votre ordinateur » car le programme n'est pas signé : clique sur « Informations complémentaires », puis « Exécuter quand même ».
+1. Open the [Releases](../../releases/latest) page.
+2. Download `SomniumCompanionSetup.exe` and run it.
+3. Windows may show "Windows protected your PC" because the program is not signed: click "More info", then "Run anyway".
 
-Pas besoin de droits administrateur. Pour une version sans installation, prends `SomniumCompanion.exe` : c'est un seul fichier, à poser où tu veux.
+No administrator rights needed. For a version without installation, take `SomniumCompanion.exe`: it is a single file you can put anywhere.
 
-## Ce que ça fait
+## What it does
 
-- Télécharge le SDK Somnium officiel et prévient quand une nouvelle version sort.
-- Crée un projet Unity à partir du SDK (vide ou avec un des exemples).
-- Liste tes projets, les ouvre dans la bonne version de Unity, les sauvegarde en zip.
-- Met à jour le SDK d'un projet existant en gardant une copie de l'ancien.
-- Se met à jour tout seul : onglet SDK, carte « Somnium Companion ».
+- Downloads the official Somnium SDK and tells you when a new version is out.
+- Creates a Unity project from the SDK (empty, or with one of the samples).
+- Lists your projects, opens them in the right Unity version, backs them up as a zip.
+- Updates the SDK of an existing project while keeping a copy of the old one.
+- Updates itself: SDK tab, "Somnium Companion" card.
 
-## Où sont rangées les choses
+## Where things are stored
 
-- Réglages : `%APPDATA%\SomniumCompanion\config.json`
-- SDK téléchargés, projets, sauvegardes : le dossier `Somnium` de ton dossier utilisateur (clé `dataRoot` du fichier de réglages pour le changer).
+- Settings: `%APPDATA%\SomniumCompanion\config.json`
+- Downloaded SDKs, projects, backups: the `Somnium` folder in your user folder (change the `dataRoot` key in the settings file to move it).
 
-## Construire soi-même
+## Build it yourself
 
-Windows 10 ou 11, rien à installer :
+Windows 10 or 11, nothing to install:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build\build.ps1
 ```
 
-Le programme est un script PowerShell + WPF (`SomniumCompanion.ps1`) rangé dans un petit exe C# (`build\Launcher.cs`). L'installateur est `build\Setup.cs`.
+The program is a PowerShell + WPF script (`SomniumCompanion.ps1`) embedded in a small C# exe (`build\Launcher.cs`). The installer is `build\Setup.cs`. Code comments are in French.

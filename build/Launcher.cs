@@ -1,4 +1,4 @@
-// Somnium Companion.exe : programme autonome. Le script SomniumCompanion.ps1 et l'icone sont ranges dans l'exe
+﻿// Somnium Companion.exe : programme autonome. Le script SomniumCompanion.ps1 et l'icone sont ranges dans l'exe
 // et executes dans ce processus (pas de fenetre noire, aucun fichier a cote).
 using System;
 using System.Collections.Generic;
@@ -14,7 +14,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Somnium Companion")]
 [assembly: AssemblyProduct("Somnium Companion")]
-[assembly: AssemblyDescription("Cree et gere des projets Unity pour Somnium Space")]
+[assembly: AssemblyDescription("Create and manage Unity projects for Somnium Space")]
 
 static class Program
 {
@@ -26,7 +26,7 @@ static class Program
     {
         using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
         {
-            if (s == null) throw new Exception("Ressource manquante dans l'exe : " + name);
+            if (s == null) throw new Exception("Missing resource in the exe: " + name);
             using (MemoryStream ms = new MemoryStream()) { s.CopyTo(ms); return ms.ToArray(); }
         }
     }
@@ -88,7 +88,7 @@ static class Program
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Somnium Companion s'est arrete sur une erreur :\n\n" + ex.Message,
+            MessageBox.Show("Somnium Companion stopped because of an error:\n\n" + ex.Message,
                 "Somnium Companion", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 2;
         }

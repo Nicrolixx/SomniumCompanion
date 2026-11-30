@@ -6,7 +6,7 @@ param([switch]$NoUI, [string]$Snapshot, [string]$Page)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml, System.Windows.Forms, Microsoft.VisualBasic, System.IO.Compression.FileSystem, System.IO.Compression
 
-$AppVersion = '1.1.0'
+$AppVersion = '1.2.0'
 $UpdateRepo = 'Nicrolixx/SomniumCompanion'
 # Lance par l'exe : le lanceur fournit $SCExePath (chemin de l'exe) et $SCIconBytes (icone).
 $ExePath    = if (Test-Path variable:SCExePath) { [string]$SCExePath } else { $null }
@@ -39,7 +39,7 @@ function Invoke-Robocopy([string[]]$RoboArgs) {
     $p = Start-Process robocopy.exe -ArgumentList $RoboArgs -PassThru -WindowStyle Hidden
     $null = $p.Handle
     while (-not $p.HasExited) { Invoke-UiPump; Start-Sleep -Milliseconds 40 }
-    if ($p.ExitCode -ge 8) { throw "La copie a échoué (robocopy code $($p.ExitCode))." }
+    if ($p.ExitCode -ge 8) { throw "Copy failed (robocopy code $($p.ExitCode))." }
 }
 
 function Send-ToRecycleBin([string]$Path) {
@@ -161,22 +161,22 @@ function Set-ProjectMarker([string]$ProjectPath, [string]$SdkVersion) {
 
 # Ajoute une version du SDK a partir du zip officiel. Renvoie le numero de version.
 function Import-SdkZip([string]$ZipPath) {
-    if (-not (Test-Path $ZipPath)) { throw "Fichier introuvable : $ZipPath" }
+    if (-not (Test-Path $ZipPath)) { throw "File not found: $ZipPath" }
     New-Item -ItemType Directory -Force $SdkDir | Out-Null
     $tmp = Join-Path $SdkDir '_import_tmp'
     if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
     try {
         [IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $tmp)
         $pv = Get-ChildItem $tmp -Recurse -Filter ProjectVersion.txt | Select-Object -First 1
-        if (-not $pv) { throw "Ce zip ne contient pas de projet Unity (ProjectVersion.txt absent)." }
+        if (-not $pv) { throw "This zip does not contain a Unity project (ProjectVersion.txt is missing)." }
         $projRoot = $pv.Directory.Parent.FullName
         $ver = $null
         foreach ($n in @((Split-Path $projRoot -Leaf), [IO.Path]::GetFileNameWithoutExtension($ZipPath))) {
             if ($n -match '(\d+\.\d+(?:\.\d+)*)') { $ver = $Matches[1]; break }
         }
-        if (-not $ver) { throw "Impossible de trouver le numéro de version. Renomme le zip, par exemple SomniumSpaceSDK_3.2.1.zip." }
+        if (-not $ver) { throw "Could not find the version number. Rename the zip, for example SomniumSpaceSDK_3.2.1.zip." }
         $dest = Join-Path $SdkDir $ver
-        if (Test-Path $dest) { throw "Le SDK $ver est déjà installé." }
+        if (Test-Path $dest) { throw "SDK $ver is already installed." }
         foreach ($junk in 'UserSettings', 'Library', 'Temp', 'Logs', 'obj') {
             $j = Join-Path $projRoot $junk
             if (Test-Path $j) { Remove-Item $j -Recurse -Force }
@@ -209,10 +209,10 @@ function Get-RemoteSdkInfo {
         if ([string]$resp.Headers['Content-Range'] -match '/(\d+)$') { $size = [long]$Matches[1] }
         $modified = $resp.LastModified
     } finally { $resp.Close() }
-    if ($b.Length -lt 31 -or $b[0] -ne 0x50 -or $b[1] -ne 0x4B) { throw "Réponse inattendue du serveur Somnium." }
+    if ($b.Length -lt 31 -or $b[0] -ne 0x50 -or $b[1] -ne 0x4B) { throw "Unexpected response from the Somnium server." }
     $len = [BitConverter]::ToUInt16($b, 26)
     $first = [Text.Encoding]::UTF8.GetString($b, 30, [math]::Min($len, $b.Length - 30))
-    if ($first -notmatch '(\d+\.\d+(?:\.\d+)*)') { throw "Numéro de version introuvable dans le SDK en ligne." }
+    if ($first -notmatch '(\d+\.\d+(?:\.\d+)*)') { throw "Version number not found in the online SDK." }
     [pscustomobject]@{ Version = $Matches[1]; SizeMB = [math]::Round($size / 1MB); Modified = $modified }
 }
 
@@ -249,7 +249,7 @@ function Install-RemoteSdk([scriptblock]$OnProgress) {
                 }
             } finally { $out.Close() }
         } finally { $resp.Close() }
-        if ($total -gt 0 -and (Get-Item $zip).Length -ne $total) { throw "Téléchargement incomplet. Réessaie." }
+        if ($total -gt 0 -and (Get-Item $zip).Length -ne $total) { throw "Incomplete download. Try again." }
         Import-SdkZip $zip
     } finally {
         if (Test-Path $dl) { Remove-Item $dl -Recurse -Force }
@@ -268,10 +268,10 @@ function Get-RemoteAppInfo {
         $sr = New-Object IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8)
         $j = $sr.ReadToEnd() | ConvertFrom-Json
     } finally { $resp.Close() }
-    if ([string]$j.tag_name -notmatch '(\d+\.\d+(?:\.\d+)*)') { throw "Numéro de version introuvable sur GitHub." }
+    if ([string]$j.tag_name -notmatch '(\d+\.\d+(?:\.\d+)*)') { throw "Version number not found on GitHub." }
     $ver = $Matches[1]
     $a = @($j.assets | Where-Object { $_.name -eq 'SomniumCompanion.exe' })[0]
-    if (-not $a) { throw "La version $ver sur GitHub ne contient pas SomniumCompanion.exe." }
+    if (-not $a) { throw "Version $ver on GitHub does not contain SomniumCompanion.exe." }
     [pscustomobject]@{ Version = $ver; Url = [string]$a.browser_download_url; Size = [long]$a.size
         Sha256 = ([string]$a.digest -replace '^sha256:', ''); Page = [string]$j.html_url }
 }
@@ -282,8 +282,8 @@ function Test-AppIsNewer([string]$Remote) {
 
 # Telecharge le nouvel exe, le verifie, puis remplace l'exe en cours (l'ancien devient .old, efface au prochain lancement).
 function Install-AppUpdate($Info, [scriptblock]$OnProgress) {
-    if (-not $ExePath) { throw "La mise à jour automatique ne marche que depuis Somnium Companion.exe." }
-    if (-not $Info.Url.StartsWith("https://github.com/$UpdateRepo/")) { throw "Adresse de téléchargement inattendue : $($Info.Url)" }
+    if (-not $ExePath) { throw "Automatic update only works from Somnium Companion.exe." }
+    if (-not $Info.Url.StartsWith("https://github.com/$UpdateRepo/")) { throw "Unexpected download address: $($Info.Url)" }
     $new = "$ExePath.new"; $old = "$ExePath.old"
     try {
         $r = [Net.HttpWebRequest]::Create($Info.Url)
@@ -305,19 +305,19 @@ function Install-AppUpdate($Info, [scriptblock]$OnProgress) {
             } finally { $out.Close() }
         } finally { $resp.Close() }
         $bytes = [IO.File]::ReadAllBytes($new)
-        if ($bytes.Length -lt 1024 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { throw "Le fichier téléchargé n'est pas un programme valide." }
-        if ($Info.Size -gt 0 -and $bytes.Length -ne $Info.Size) { throw "Téléchargement incomplet. Réessaie." }
+        if ($bytes.Length -lt 1024 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { throw "The downloaded file is not a valid program." }
+        if ($Info.Size -gt 0 -and $bytes.Length -ne $Info.Size) { throw "Incomplete download. Try again." }
         if ($Info.Sha256) {
             $sha = [Security.Cryptography.SHA256]::Create()
             $hash = -join ($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') })
-            if ($hash -ne $Info.Sha256.ToLower()) { throw "Le fichier téléchargé ne correspond pas à celui publié sur GitHub (empreinte différente)." }
+            if ($hash -ne $Info.Sha256.ToLower()) { throw "The downloaded file does not match the one published on GitHub (different checksum)." }
         }
         if (Test-Path $old) { Remove-Item $old -Force }
         [IO.File]::Move($ExePath, $old)
         try { [IO.File]::Move($new, $ExePath) } catch { [IO.File]::Move($old, $ExePath); throw }
     } catch {
         if (Test-Path $new) { Remove-Item $new -Force -ErrorAction SilentlyContinue }
-        if ($_.Exception -is [UnauthorizedAccessException]) { throw "Impossible d'écrire dans $AppDir. Relance l'installateur pour mettre à jour." }
+        if ($_.Exception -is [UnauthorizedAccessException]) { throw "Cannot write to $AppDir. Run the installer again to update." }
         throw
     }
     # Garde le numero de version a jour dans « Applications installees » de Windows.
@@ -329,13 +329,13 @@ function Install-AppUpdate($Info, [scriptblock]$OnProgress) {
 
 function New-SomniumProject([string]$Name, [string]$ParentDir, [string]$SdkVersion, [string[]]$KeepTemplates) {
     if ($Name -notmatch '^[A-Za-z0-9][A-Za-z0-9 _\-]{0,48}$') {
-        throw "Nom invalide. Utilise seulement des lettres sans accent, chiffres, espaces, tirets (50 caractères max)."
+        throw "Invalid name. Use only unaccented letters, digits, spaces and dashes (50 characters max)."
     }
     $Name = $Name.Trim()
     $src = Join-Path $SdkDir $SdkVersion
-    if (-not (Test-Path (Join-Path $src 'Assets'))) { throw "SDK $SdkVersion introuvable." }
+    if (-not (Test-Path (Join-Path $src 'Assets'))) { throw "SDK $SdkVersion not found." }
     $dest = Join-Path $ParentDir $Name
-    if (Test-Path $dest) { throw "Ce dossier existe déjà : $dest" }
+    if (Test-Path $dest) { throw "This folder already exists: $dest" }
     New-Item -ItemType Directory -Force $ParentDir | Out-Null
 
     $xd = @(); $xf = @()
@@ -363,8 +363,8 @@ function New-SomniumProject([string]$Name, [string]$ParentDir, [string]$SdkVersi
 # Remplace les fichiers du SDK dans un projet par ceux d'une autre version. L'ancien SDK est garde dans _SdkBackup.
 function Update-ProjectSdk([string]$ProjectPath, [string]$SdkVersion) {
     $src = Join-Path $SdkDir $SdkVersion
-    if (-not (Test-Path (Join-Path $src 'Assets'))) { throw "SDK $SdkVersion introuvable." }
-    if (Test-UnityHasProjectOpen $ProjectPath) { throw "Ce projet est ouvert dans Unity. Ferme Unity puis réessaie." }
+    if (-not (Test-Path (Join-Path $src 'Assets'))) { throw "SDK $SdkVersion not found." }
+    if (Test-UnityHasProjectOpen $ProjectPath) { throw "This project is open in Unity. Close Unity and try again." }
 
     $parts = @('Assets\SomniumSpace', 'Assets\Editor Default Resources\SomniumSpace')
     $plug = Join-Path $src 'Assets\Plugins'
@@ -372,7 +372,7 @@ function Update-ProjectSdk([string]$ProjectPath, [string]$SdkVersion) {
 
     $bakRoot = Join-Path $ProjectPath '_SdkBackup'
     if (Test-Path $bakRoot) { Get-ChildItem $bakRoot -Directory | ForEach-Object { Send-ToRecycleBin $_.FullName } }
-    $bak = Join-Path $bakRoot ("{0}_{1}" -f (Get-ProjectSdkVersion $ProjectPath).Replace('?', 'inconnu'), (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $bak = Join-Path $bakRoot ("{0}_{1}" -f (Get-ProjectSdkVersion $ProjectPath).Replace('?', 'unknown'), (Get-Date -Format 'yyyyMMdd-HHmmss'))
     New-Item -ItemType Directory -Force $bak | Out-Null
 
     $manifest = Join-Path $ProjectPath 'Packages\manifest.json'
@@ -418,7 +418,7 @@ $BackupDir = Join-Path $Root 'Backups'
 
 # Cree un zip du projet (sans les dossiers que Unity recree tout seul). $OnProgress recoit un pourcentage.
 function New-ProjectBackup([string]$ProjectPath, [scriptblock]$OnProgress) {
-    if (-not (Test-Path (Join-Path $ProjectPath 'Assets'))) { throw "Projet introuvable : $ProjectPath" }
+    if (-not (Test-Path (Join-Path $ProjectPath 'Assets'))) { throw "Project not found: $ProjectPath" }
     New-Item -ItemType Directory -Force $BackupDir | Out-Null
     $name = Split-Path $ProjectPath -Leaf
     $zip = Join-Path $BackupDir ("{0}_{1}.zip" -f $name, (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'))
@@ -491,12 +491,12 @@ function Read-Manifest([string]$Dir) {
 function New-PkgRow([string]$Kind, [string]$Id, [string]$Name, [string]$Installed, [string]$Latest, [string]$Source, [string]$Action) {
     $glyph = ''; $color = '#F0F0F0'; $tip = ''
     switch ($Action) {
-        'add'     { $glyph = [string][char]0xE710; $tip = 'Ajouter au projet' }
-        'remove'  { $glyph = [string][char]0xE738; $color = '#E87070'; $tip = 'Retirer du projet' }
-        'update'  { $glyph = [string][char]0xE74A; $color = '#A995FF'; $tip = 'Mettre à jour' }
-        'restore' { $glyph = [string][char]0xE74A; $color = '#F2B866'; $tip = 'Remettre la version demandée par le SDK' }
+        'add'     { $glyph = [string][char]0xE710; $tip = 'Add to project' }
+        'remove'  { $glyph = [string][char]0xE738; $color = '#E87070'; $tip = 'Remove from project' }
+        'update'  { $glyph = [string][char]0xE74A; $color = '#A995FF'; $tip = 'Update' }
+        'restore' { $glyph = [string][char]0xE74A; $color = '#F2B866'; $tip = 'Restore the version required by the SDK' }
     }
-    $isIn = ($Installed -ne 'Non installé')
+    $isIn = ($Installed -ne 'Not installed')
     [pscustomobject]@{
         Kind = $Kind; Id = $Id; Name = $Name; Installed = $Installed; Latest = $Latest; Source = $Source
         Action = $Action; Glyph = $glyph; GlyphColor = $color; Tip = $tip
@@ -513,12 +513,12 @@ function Get-ProjectPackages([string]$ProjectPath) {
     $sdks = @(Get-SdkVersions)
     $latest = if ($sdks.Count) { $sdks[0] } else { '-' }
     $ref = Get-ProjectReferenceSdk $ProjectPath
-    $rows += New-PkgRow 'sdk' 'somnium-sdk' 'Somnium Space SDK' $cur $latest 'Officiel' $(if ($sdks.Count -and $cur -ne $latest) { 'update' } else { '' })
+    $rows += New-PkgRow 'sdk' 'somnium-sdk' 'Somnium Space SDK' $cur $latest 'Official' $(if ($sdks.Count -and $cur -ne $latest) { 'update' } else { '' })
     if (-not $ref) { return $rows }
 
     foreach ($t in (Get-SdkTemplates $ref)) {
         $has = Test-Path (Join-Path $ProjectPath "Assets\SomniumSpaceTemplates\$($t.Name)")
-        $rows += New-PkgRow 'template' $t.Name "Exemple : $($t.Name)" $(if ($has) { 'Installé' } else { 'Non installé' }) "$ref  ($($t.SizeMB) Mo)" 'Exemple officiel' $(if ($has) { 'remove' } else { 'add' })
+        $rows += New-PkgRow 'template' $t.Name "Sample: $($t.Name)" $(if ($has) { 'Installed' } else { 'Not installed' }) "$ref  ($($t.SizeMB) MB)" 'Official sample' $(if ($has) { 'remove' } else { 'add' })
     }
 
     $u = Read-Manifest $ProjectPath
@@ -526,13 +526,13 @@ function Get-ProjectPackages([string]$ProjectPath) {
     if ($u -and $s) {
         foreach ($p in ($s.dependencies.PSObject.Properties | Where-Object { $_.Name -notlike 'com.unity.modules.*' })) {
             $mine = $u.dependencies.PSObject.Properties[$p.Name]
-            $inst = if ($mine) { [string]$mine.Value } else { 'Non installé' }
+            $inst = if ($mine) { [string]$mine.Value } else { 'Not installed' }
             $nm = if ($UnityPkgNames.ContainsKey($p.Name)) { $UnityPkgNames[$p.Name] } else { $p.Name }
-            $rows += New-PkgRow 'unity' $p.Name $nm $inst ([string]$p.Value) 'Unity (requis par le SDK)' $(if ($inst -ne [string]$p.Value) { 'restore' } else { '' })
+            $rows += New-PkgRow 'unity' $p.Name $nm $inst ([string]$p.Value) 'Unity (required by the SDK)' $(if ($inst -ne [string]$p.Value) { 'restore' } else { '' })
         }
         foreach ($p in ($u.dependencies.PSObject.Properties | Where-Object { $_.Name -notlike 'com.unity.modules.*' -and -not $s.dependencies.PSObject.Properties[$_.Name] })) {
             $nm = if ($UnityPkgNames.ContainsKey($p.Name)) { $UnityPkgNames[$p.Name] } else { $p.Name }
-            $rows += New-PkgRow 'extra' $p.Name $nm ([string]$p.Value) '-' 'Ajouté par toi' 'remove'
+            $rows += New-PkgRow 'extra' $p.Name $nm ([string]$p.Value) '-' 'Added by you' 'remove'
         }
     }
     $rows
@@ -540,15 +540,15 @@ function Get-ProjectPackages([string]$ProjectPath) {
 
 function Add-ProjectTemplate([string]$ProjectPath, [string]$Name) {
     $ref = Get-ProjectReferenceSdk $ProjectPath
-    if (-not $ref) { throw "Aucun SDK installé." }
+    if (-not $ref) { throw "No SDK installed." }
     $srcRoot = Join-Path $SdkDir "$ref\Assets\SomniumSpaceTemplates"
     $src = Join-Path $srcRoot $Name
-    if (-not (Test-Path $src)) { throw "L'exemple $Name n'existe pas dans le SDK $ref." }
+    if (-not (Test-Path $src)) { throw "Sample $Name does not exist in SDK $ref." }
     $dstRoot = Join-Path $ProjectPath 'Assets\SomniumSpaceTemplates'
     if (-not (Test-Path $dstRoot)) { New-Item -ItemType Directory -Force $dstRoot | Out-Null }
     if ((Test-Path "$srcRoot.meta") -and -not (Test-Path "$dstRoot.meta")) { Copy-Item "$srcRoot.meta" "$dstRoot.meta" }
     $dst = Join-Path $dstRoot $Name
-    if (Test-Path $dst) { throw "L'exemple $Name est déjà dans le projet." }
+    if (Test-Path $dst) { throw "Sample $Name is already in the project." }
     Invoke-Robocopy @("`"$src`"", "`"$dst`"", '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1')
     if (Test-Path "$src.meta") { Copy-Item "$src.meta" "$dst.meta" -Force }
 }
@@ -563,7 +563,7 @@ function Remove-ProjectTemplate([string]$ProjectPath, [string]$Name) {
 function Set-ProjectUnityPackage([string]$ProjectPath, [string]$Id, [string]$Value) {
     $m = Join-Path $ProjectPath 'Packages\manifest.json'
     $u = Read-Manifest $ProjectPath
-    if (-not $u) { throw "manifest.json introuvable dans le projet." }
+    if (-not $u) { throw "manifest.json not found in the project." }
     $cur = $u.dependencies.PSObject.Properties[$Id]
     if ($Value) {
         if ($cur) { $cur.Value = $Value } else { $u.dependencies | Add-Member -NotePropertyName $Id -NotePropertyValue $Value }
@@ -577,19 +577,19 @@ function Set-ProjectUnityPackage([string]$ProjectPath, [string]$Id, [string]$Val
 function Restore-ProjectUnityPackage([string]$ProjectPath, [string]$Id) {
     $s = Read-Manifest (Join-Path $SdkDir (Get-ProjectReferenceSdk $ProjectPath))
     $v = $s.dependencies.PSObject.Properties[$Id]
-    if (-not $v) { throw "Le SDK ne demande pas ce paquet." }
+    if (-not $v) { throw "The SDK does not require this package." }
     Set-ProjectUnityPackage $ProjectPath $Id ([string]$v.Value)
 }
 
 function Format-Ago([datetime]$d) {
     $s = (Get-Date) - $d
-    if ($s.TotalMinutes -lt 2) { "à l'instant" }
-    elseif ($s.TotalHours -lt 1) { "il y a $([int][math]::Floor($s.TotalMinutes)) min" }
-    elseif ($s.TotalHours -lt 24) { "il y a $([int][math]::Floor($s.TotalHours)) h" }
-    elseif ($s.TotalDays -lt 2) { 'hier' }
-    elseif ($s.TotalDays -lt 31) { "il y a $([int][math]::Floor($s.TotalDays)) jours" }
-    elseif ($s.TotalDays -lt 365) { "il y a $([int][math]::Floor($s.TotalDays / 30)) mois" }
-    else { "il y a plus d'un an" }
+    if ($s.TotalMinutes -lt 2) { "just now" }
+    elseif ($s.TotalHours -lt 1) { "$([int][math]::Floor($s.TotalMinutes)) min ago" }
+    elseif ($s.TotalHours -lt 24) { "$([int][math]::Floor($s.TotalHours)) h ago" }
+    elseif ($s.TotalDays -lt 2) { 'yesterday' }
+    elseif ($s.TotalDays -lt 31) { "$([int][math]::Floor($s.TotalDays)) days ago" }
+    elseif ($s.TotalDays -lt 365) { "$([int][math]::Floor($s.TotalDays / 30)) mo ago" }
+    else { "over a year ago" }
 }
 
 function Set-ProjectFav([string]$Path, [bool]$Fav) {
@@ -619,7 +619,7 @@ function Get-ProjectRows {
             Path     = $p.path
             Sdk      = if ($exists) { Get-ProjectSdkVersion $p.path } else { '-' }
             Unity    = if ($exists) { (Get-UnityVersionInfo $p.path).Version } else { '-' }
-            Modified = if ($exists) { Format-Ago $date } else { 'Dossier introuvable' }
+            Modified = if ($exists) { Format-Ago $date } else { 'Folder not found' }
             Date     = $date
             Exists   = $exists
             Fav      = $fav
@@ -767,11 +767,11 @@ $MainXaml = @'
     <Border Grid.Column="0" Background="#1E1E1E">
       <DockPanel Margin="8,10,8,10">
         <Button x:Name="NavLogs" DockPanel.Dock="Bottom" Style="{StaticResource Nav}" Margin="0">
-          <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8A5;" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="Journal"/></StackPanel>
+          <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8A5;" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="Logs"/></StackPanel>
         </Button>
         <StackPanel>
           <Button x:Name="NavProjects" Style="{StaticResource Nav}">
-            <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8A9;" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="Projets"/></StackPanel>
+            <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8A9;" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="Projects"/></StackPanel>
           </Button>
           <Button x:Name="NavSdk" Style="{StaticResource Nav}">
             <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7B8;" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="SDK"/><TextBlock x:Name="NavSdkDot" Text="  ●" Foreground="#F2B866" Visibility="Collapsed"/></StackPanel>
@@ -784,14 +784,14 @@ $MainXaml = @'
     <Grid x:Name="PageProjects" Grid.Column="1" Margin="14,10,14,8">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <DockPanel Grid.Row="0" Margin="0,0,0,10">
-        <TextBlock DockPanel.Dock="Left" Text="Projets" FontSize="26" FontWeight="Bold" VerticalAlignment="Center"/>
-        <Button x:Name="BtnRefresh" DockPanel.Dock="Left" Style="{StaticResource Icon}" Content="&#xE72C;" ToolTip="Actualiser" Margin="8,4,8,0" VerticalAlignment="Center"/>
-        <Button x:Name="BtnNew" DockPanel.Dock="Right" Style="{StaticResource Accent}" Content="Créer un projet" VerticalAlignment="Center"/>
-        <Button x:Name="BtnAdd" DockPanel.Dock="Right" Content="Ajouter un projet existant" Margin="10,0,8,0" VerticalAlignment="Center"/>
+        <TextBlock DockPanel.Dock="Left" Text="Projects" FontSize="26" FontWeight="Bold" VerticalAlignment="Center"/>
+        <Button x:Name="BtnRefresh" DockPanel.Dock="Left" Style="{StaticResource Icon}" Content="&#xE72C;" ToolTip="Refresh" Margin="8,4,8,0" VerticalAlignment="Center"/>
+        <Button x:Name="BtnNew" DockPanel.Dock="Right" Style="{StaticResource Accent}" Content="Create project" VerticalAlignment="Center"/>
+        <Button x:Name="BtnAdd" DockPanel.Dock="Right" Content="Add existing project" Margin="10,0,8,0" VerticalAlignment="Center"/>
         <Grid VerticalAlignment="Center">
           <TextBox x:Name="TxtSearch" Padding="30,6,8,6"/>
           <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE721;" Foreground="#909090" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"/>
-          <TextBlock x:Name="TxtSearchHint" Text="Rechercher un projet..." Foreground="#808080" Margin="32,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+          <TextBlock x:Name="TxtSearchHint" Text="Search projects..." Foreground="#808080" Margin="32,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
         </Grid>
       </DockPanel>
       <Border Grid.Row="1" Background="#232323" BorderBrush="#3A3A3A" BorderThickness="0,0,0,1" Padding="0,8">
@@ -801,10 +801,10 @@ $MainXaml = @'
             <ColumnDefinition Width="140"/><ColumnDefinition Width="170"/><ColumnDefinition Width="52"/>
           </Grid.ColumnDefinitions>
           <TextBlock Grid.Column="0" FontFamily="Segoe MDL2 Assets" Text="&#xE735;" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-          <TextBlock Grid.Column="1" Text="Nom du projet" FontWeight="Bold"/>
+          <TextBlock Grid.Column="1" Text="Project name" FontWeight="Bold"/>
           <TextBlock Grid.Column="2" Text="SDK" FontWeight="Bold"/>
           <TextBlock Grid.Column="3" Text="Unity" FontWeight="Bold"/>
-          <TextBlock Grid.Column="4" Text="Dernière modif." FontWeight="Bold"/>
+          <TextBlock Grid.Column="4" Text="Last modified" FontWeight="Bold"/>
         </Grid>
       </Border>
       <ListBox x:Name="List" Grid.Row="2" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.VerticalScrollBarVisibility="Visible"
@@ -816,7 +816,7 @@ $MainXaml = @'
                 <ColumnDefinition Width="44"/><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="130"/><ColumnDefinition Width="130"/>
                 <ColumnDefinition Width="140"/><ColumnDefinition Width="170"/><ColumnDefinition Width="52"/>
               </Grid.ColumnDefinitions>
-              <Button Grid.Column="0" Tag="fav" Style="{StaticResource Icon}" Content="{Binding Star}" ToolTip="Favori" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <Button Grid.Column="0" Tag="fav" Style="{StaticResource Icon}" Content="{Binding Star}" ToolTip="Favorite" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               <StackPanel Grid.Column="1" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="#F0F0F0"/>
                 <TextBlock Text="{Binding Path}" FontSize="11" Foreground="#A8A8A8" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
@@ -826,9 +826,9 @@ $MainXaml = @'
                 <TextBlock Text="{Binding Unity}" Foreground="#F0F0F0"/>
               </Border>
               <TextBlock Grid.Column="4" Text="{Binding Modified}" Foreground="#F0F0F0" VerticalAlignment="Center"/>
-              <Button Grid.Column="5" Tag="open" Style="{StaticResource Accent}" Content="Ouvrir le projet" IsEnabled="{Binding Exists}" Margin="0,0,10,0" VerticalAlignment="Center"/>
-              <Button Grid.Column="6" Tag="manage" Content="Gérer le projet" IsEnabled="{Binding Exists}" VerticalAlignment="Center"/>
-              <Button Grid.Column="7" Tag="more" Style="{StaticResource Icon}" Content="&#xE712;" ToolTip="Plus d'actions" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <Button Grid.Column="5" Tag="open" Style="{StaticResource Accent}" Content="Open project" IsEnabled="{Binding Exists}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+              <Button Grid.Column="6" Tag="manage" Content="Manage project" IsEnabled="{Binding Exists}" VerticalAlignment="Center"/>
+              <Button Grid.Column="7" Tag="more" Style="{StaticResource Icon}" Content="&#xE712;" ToolTip="More actions" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
           </DataTemplate>
         </ListBox.ItemTemplate>
@@ -843,25 +843,25 @@ $MainXaml = @'
         <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
       <DockPanel Grid.Row="0" Margin="0,0,0,10">
-        <Button x:Name="BtnBack" DockPanel.Dock="Left" Style="{StaticResource Icon}" Content="&#xE72B;" FontSize="16" ToolTip="Retour aux projets" Margin="0,4,8,0" VerticalAlignment="Center"/>
-        <Button x:Name="BtnMgOpen" DockPanel.Dock="Right" Style="{StaticResource Accent}" Content="Ouvrir le projet" VerticalAlignment="Center"/>
+        <Button x:Name="BtnBack" DockPanel.Dock="Left" Style="{StaticResource Icon}" Content="&#xE72B;" FontSize="16" ToolTip="Back to projects" Margin="0,4,8,0" VerticalAlignment="Center"/>
+        <Button x:Name="BtnMgOpen" DockPanel.Dock="Right" Style="{StaticResource Accent}" Content="Open project" VerticalAlignment="Center"/>
         <TextBlock x:Name="TxtMgName" FontSize="26" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
       <DockPanel Grid.Row="1" Margin="0,0,0,14">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-          <TextBlock Text="Version de Unity" VerticalAlignment="Center" Margin="0,0,10,0"/>
+          <TextBlock Text="Unity version" VerticalAlignment="Center" Margin="0,0,10,0"/>
           <Border BorderBrush="#606060" BorderThickness="1" CornerRadius="3" Padding="10,5"><TextBlock x:Name="TxtMgUnity"/></Border>
         </StackPanel>
-        <TextBlock DockPanel.Dock="Left" Text="Emplacement :" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <TextBlock DockPanel.Dock="Left" Text="Location:" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,10,0"/>
         <Border Background="#1E1E1E" CornerRadius="3" Padding="10,5" HorizontalAlignment="Left"><TextBlock x:Name="TxtMgPath" FontFamily="Consolas" TextTrimming="CharacterEllipsis"/></Border>
       </DockPanel>
       <DockPanel Grid.Row="2" Margin="0,0,0,10">
-        <TextBlock DockPanel.Dock="Left" Text="Gérer les paquets" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
-        <Button x:Name="BtnMgRefresh" DockPanel.Dock="Left" Style="{StaticResource Icon}" Content="&#xE72C;" ToolTip="Actualiser" Margin="8,4,8,0" VerticalAlignment="Center"/>
+        <TextBlock DockPanel.Dock="Left" Text="Manage packages" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
+        <Button x:Name="BtnMgRefresh" DockPanel.Dock="Left" Style="{StaticResource Icon}" Content="&#xE72C;" ToolTip="Refresh" Margin="8,4,8,0" VerticalAlignment="Center"/>
         <Grid DockPanel.Dock="Right" Width="260" VerticalAlignment="Center" HorizontalAlignment="Right">
           <TextBox x:Name="TxtPkgSearch" Padding="30,6,8,6"/>
           <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE721;" Foreground="#909090" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"/>
-          <TextBlock x:Name="TxtPkgHint" Text="Rechercher un paquet..." Foreground="#808080" Margin="32,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+          <TextBlock x:Name="TxtPkgHint" Text="Search packages..." Foreground="#808080" Margin="32,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
         </Grid>
       </DockPanel>
       <Border Grid.Row="3" Background="#232323" BorderBrush="#3A3A3A" BorderThickness="0,0,0,1" Padding="0,8,17,8">
@@ -869,9 +869,9 @@ $MainXaml = @'
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="40"/><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/><ColumnDefinition Width="220"/><ColumnDefinition Width="210"/><ColumnDefinition Width="56"/>
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="1" Text="Nom" FontWeight="Bold"/>
-          <TextBlock Grid.Column="2" Text="Version installée" FontWeight="Bold"/>
-          <TextBlock Grid.Column="3" Text="Dernière version" FontWeight="Bold"/>
+          <TextBlock Grid.Column="1" Text="Name" FontWeight="Bold"/>
+          <TextBlock Grid.Column="2" Text="Installed version" FontWeight="Bold"/>
+          <TextBlock Grid.Column="3" Text="Latest version" FontWeight="Bold"/>
           <TextBlock Grid.Column="4" Text="Source" FontWeight="Bold"/>
         </Grid>
       </Border>
@@ -897,37 +897,37 @@ $MainXaml = @'
       <TextBlock x:Name="TxtMgStatus" Grid.Row="5" Foreground="#A8A8A8" Margin="0,8,0,0" TextTrimming="CharacterEllipsis"/>
     </Grid>
 
-    <!-- page Nouveau projet -->
+    <!-- page New project -->
     <ScrollViewer x:Name="PageNew" Grid.Column="1" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
       <StackPanel Margin="14,10,14,8">
-        <TextBlock Text="Nouveau projet" FontSize="26" FontWeight="Bold"/>
-        <TextBlock Text="Choisis un modèle" FontWeight="Bold" Margin="0,2,0,8"/>
+        <TextBlock Text="New project" FontSize="26" FontWeight="Bold"/>
+        <TextBlock Text="Choose a template" FontWeight="Bold" Margin="0,2,0,8"/>
         <WrapPanel x:Name="PnlCards"/>
-        <TextBlock Text="Configurer le projet" FontSize="15" FontWeight="Bold" Margin="0,6,0,12"/>
-        <TextBlock Text="Nom du projet" Margin="0,0,0,6"/>
+        <TextBlock Text="Configure project" FontSize="15" FontWeight="Bold" Margin="0,6,0,12"/>
+        <TextBlock Text="Project name" Margin="0,0,0,6"/>
         <Grid>
           <TextBox x:Name="TxtNewName" Padding="8,6,34,6"/>
           <TextBlock x:Name="IcoNewName" FontFamily="Segoe MDL2 Assets" FontSize="14" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" IsHitTestVisible="False"/>
         </Grid>
-        <TextBlock Text="Emplacement du projet" Margin="0,18,0,6"/>
+        <TextBlock Text="Project location" Margin="0,18,0,6"/>
         <DockPanel>
           <Button x:Name="BtnNewBrowse" DockPanel.Dock="Right" Style="{StaticResource Nav}" Margin="8,0,0,0">
-            <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8B7;" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="Choisir un dossier"/></StackPanel>
+            <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8B7;" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="Choose folder"/></StackPanel>
           </Button>
           <TextBox x:Name="TxtNewDir"/>
         </DockPanel>
         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-          <TextBlock Text="Emplacement final :" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
+          <TextBlock Text="Final location:" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
           <Border Background="#1E1E1E" CornerRadius="3" Padding="8,4"><TextBlock x:Name="TxtNewFinal" FontFamily="Consolas" FontSize="11"/></Border>
         </StackPanel>
         <StackPanel x:Name="PnlNewSdk" Orientation="Horizontal" Margin="0,16,0,0" Visibility="Collapsed">
-          <TextBlock Text="Version du SDK" VerticalAlignment="Center" Margin="0,0,10,0"/>
+          <TextBlock Text="SDK version" VerticalAlignment="Center" Margin="0,0,10,0"/>
           <ComboBox x:Name="CmbNewSdk" Width="140" Padding="8,5"/>
         </StackPanel>
         <TextBlock x:Name="TxtNewMsg" Foreground="#F2B866" Margin="0,14,0,0" TextWrapping="Wrap"/>
         <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-          <Button x:Name="BtnNewCreate" Style="{StaticResource Accent}" Content="Créer le projet" Padding="18,8" Margin="0,0,8,0"/>
-          <Button x:Name="BtnNewCancel" Style="{StaticResource Nav}" Content="Annuler" Padding="18,8" Margin="0"/>
+          <Button x:Name="BtnNewCreate" Style="{StaticResource Accent}" Content="Create project" Padding="18,8" Margin="0,0,8,0"/>
+          <Button x:Name="BtnNewCancel" Style="{StaticResource Nav}" Content="Cancel" Padding="18,8" Margin="0"/>
         </StackPanel>
       </StackPanel>
     </ScrollViewer>
@@ -937,13 +937,13 @@ $MainXaml = @'
       <TextBlock Text="SDK" FontSize="26" FontWeight="Bold" Margin="0,0,0,14"/>
       <Border Background="#232323" BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="18,16" Margin="0,0,0,12">
         <StackPanel>
-          <TextBlock Text="SDK Somnium Space" FontSize="15" FontWeight="Bold" Margin="0,0,0,8"/>
+          <TextBlock Text="Somnium Space SDK" FontSize="15" FontWeight="Bold" Margin="0,0,0,8"/>
           <TextBlock x:Name="TxtSdk" Foreground="#D0D0D0" TextWrapping="Wrap" Margin="0,0,0,6"/>
           <TextBlock x:Name="TxtUpdate" Foreground="#A8A8A8" TextWrapping="Wrap" Margin="0,0,0,14"/>
           <StackPanel Orientation="Horizontal">
-            <Button x:Name="BtnGetSdk" Content="Télécharger" Style="{StaticResource Accent}" Visibility="Collapsed" Margin="0,0,8,0"/>
-            <Button x:Name="BtnCheck" Content="Vérifier les mises à jour" Margin="0,0,8,0"/>
-            <Button x:Name="BtnImport" Content="Ajouter un SDK depuis un .zip"/>
+            <Button x:Name="BtnGetSdk" Content="Download" Style="{StaticResource Accent}" Visibility="Collapsed" Margin="0,0,8,0"/>
+            <Button x:Name="BtnCheck" Content="Check for updates" Margin="0,0,8,0"/>
+            <Button x:Name="BtnImport" Content="Add SDK from a .zip"/>
           </StackPanel>
         </StackPanel>
       </Border>
@@ -953,7 +953,7 @@ $MainXaml = @'
           <TextBlock x:Name="TxtUnity" Foreground="#D0D0D0" TextWrapping="Wrap" Margin="0,0,0,6"/>
           <TextBlock x:Name="TxtUnityList" Foreground="#A8A8A8" TextWrapping="Wrap" Margin="0,0,0,14"/>
           <StackPanel Orientation="Horizontal">
-            <Button x:Name="BtnInstallUnity" Content="Installer ce Unity" Style="{StaticResource Accent}" Visibility="Collapsed"/>
+            <Button x:Name="BtnInstallUnity" Content="Install this Unity" Style="{StaticResource Accent}" Visibility="Collapsed"/>
           </StackPanel>
         </StackPanel>
       </Border>
@@ -963,8 +963,8 @@ $MainXaml = @'
           <TextBlock x:Name="TxtApp" Foreground="#D0D0D0" TextWrapping="Wrap" Margin="0,0,0,6"/>
           <TextBlock x:Name="TxtAppUpdate" Foreground="#A8A8A8" TextWrapping="Wrap" Margin="0,0,0,14"/>
           <StackPanel Orientation="Horizontal">
-            <Button x:Name="BtnAppUpdate" Content="Mettre à jour" Style="{StaticResource Accent}" Visibility="Collapsed" Margin="0,0,8,0"/>
-            <Button x:Name="BtnAppCheck" Content="Vérifier les mises à jour"/>
+            <Button x:Name="BtnAppUpdate" Content="Update" Style="{StaticResource Accent}" Visibility="Collapsed" Margin="0,0,8,0"/>
+            <Button x:Name="BtnAppCheck" Content="Check for updates"/>
           </StackPanel>
         </StackPanel>
       </Border>
@@ -972,7 +972,7 @@ $MainXaml = @'
 
     <!-- page Journal -->
     <DockPanel x:Name="PageLogs" Grid.Column="1" Margin="14,10,14,10" Visibility="Collapsed">
-      <TextBlock DockPanel.Dock="Top" Text="Journal" FontSize="26" FontWeight="Bold" Margin="0,0,0,14"/>
+      <TextBlock DockPanel.Dock="Top" Text="Logs" FontSize="26" FontWeight="Bold" Margin="0,0,0,14"/>
       <TextBox x:Name="LogBox" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" VerticalContentAlignment="Top"/>
     </DockPanel>
   </Grid>
@@ -987,13 +987,13 @@ function Build-Window([string]$Xaml) {
 }
 
 function Show-Error($Owner, $Err) {
-    Write-Log "Erreur : $($Err.Exception.Message)"
+    Write-Log "Error: $($Err.Exception.Message)"
     [System.Windows.MessageBox]::Show($Owner, [string]$Err.Exception.Message, 'Somnium Companion', 'OK', 'Warning') | Out-Null
 }
 
 function Ask-InstallUnity($Owner, $vi) {
-    $msg = "Unity $($vi.Version) n'est pas installé sur ce PC.`n`nOuvrir Unity Hub pour l'installer ? (plusieurs Go, choisis un dossier sur D:)"
-    if ([System.Windows.MessageBox]::Show($Owner, $msg, 'Unity manquant', 'YesNo', 'Question') -eq 'Yes') { Open-UnityHubInstall $vi }
+    $msg = "Unity $($vi.Version) is not installed on this PC.`n`nOpen Unity Hub to install it? (several GB)"
+    if ([System.Windows.MessageBox]::Show($Owner, $msg, 'Unity missing', 'YesNo', 'Question') -eq 'Yes') { Open-UnityHubInstall $vi }
 }
 
 $win = Build-Window $MainXaml
@@ -1037,7 +1037,7 @@ function Update-List {
     $ui.List.ItemsSource = $rows
     if ($rows.Count) { $ui.TxtEmpty.Visibility = 'Collapsed' }
     else {
-        $ui.TxtEmpty.Text = if ($script:AllRows.Count) { "Aucun projet ne correspond à « $q »." } else { "Aucun projet pour l'instant. Clique sur « Créer un projet »." }
+        $ui.TxtEmpty.Text = if ($script:AllRows.Count) { "No project matches '$q'." } else { "No projects yet. Click 'Create project'." }
         $ui.TxtEmpty.Visibility = 'Visible'
     }
 }
@@ -1049,23 +1049,23 @@ function Refresh-All {
     $sdks = @(Get-SdkVersions)
     $eds = Get-UnityEditors
     $script:MissingUnity = $null
-    $ui.TxtUnityList.Text = if ($eds.Count) { "Versions de Unity trouvées sur ce PC : " + (($eds.Keys | Sort-Object) -join ', ') } else { "Aucun Unity trouvé sur ce PC." }
+    $ui.TxtUnityList.Text = if ($eds.Count) { "Unity versions found on this PC: " + (($eds.Keys | Sort-Object) -join ', ') } else { "No Unity found on this PC." }
     if ($sdks.Count) {
-        $ui.TxtSdk.Text = "Versions installées : " + ($sdks -join ', ') + "   (dossier $SdkDir)"
+        $ui.TxtSdk.Text = "Installed versions: " + ($sdks -join ', ') + "   (folder $SdkDir)"
         $vi = Get-UnityVersionInfo (Join-Path $SdkDir $sdks[0])
         if ($eds.ContainsKey($vi.Version)) {
-            $ui.TxtUnity.Text = "Unity $($vi.Version), demandé par le SDK $($sdks[0]) : installé."
+            $ui.TxtUnity.Text = "Unity $($vi.Version), required by SDK $($sdks[0]): installed."
             $ui.TxtUnity.Foreground = '#6FCF97'
             $ui.BtnInstallUnity.Visibility = 'Collapsed'
         } else {
-            $ui.TxtUnity.Text = "Unity $($vi.Version), demandé par le SDK $($sdks[0]) : manquant."
+            $ui.TxtUnity.Text = "Unity $($vi.Version), required by SDK $($sdks[0]): missing."
             $ui.TxtUnity.Foreground = '#F2B866'
-            $ui.BtnInstallUnity.Content = "Installer Unity $($vi.Version)"
+            $ui.BtnInstallUnity.Content = "Install Unity $($vi.Version)"
             $ui.BtnInstallUnity.Visibility = 'Visible'
             $script:MissingUnity = $vi
         }
     } else {
-        $ui.TxtSdk.Text = "Aucun SDK installé. Clique sur « Vérifier les mises à jour » ou ajoute un .zip."
+        $ui.TxtSdk.Text = "No SDK installed. Click 'Check for updates' or add a .zip."
         $ui.TxtUnity.Text = ''
         $ui.BtnInstallUnity.Visibility = 'Collapsed'
     }
@@ -1077,14 +1077,14 @@ function Update-NavDot {
     $ui.NavSdkDot.Visibility = if ($show) { 'Visible' } else { 'Collapsed' }
 }
 
-# ---- page Nouveau projet
+# ---- page New project
 
 # Texte et couleurs des cartes. La cle est le nom du dossier d'exemple dans le SDK ('' = projet vide).
 $CardInfo = @{
-    ''                    = @{ Order = 0; Big = 'Vide';   Title = 'Projet vide';             Desc = 'Juste le SDK. Le meilleur départ pour ton propre monde.';   C1 = '#7B5CF5'; C2 = '#2A1E6E' }
-    'SimpleWorldTemplate' = @{ Order = 1; Big = 'Monde';  Title = 'Monde simple';            Desc = 'Une petite scène de départ avec terrain et lumière.';        C1 = '#1FA38A'; C2 = '#123F4E' }
-    'WorldTemplate'       = @{ Order = 2; Big = 'Lounge'; Title = 'Monde complet (exemple)'; Desc = 'Le lounge de démonstration, avec scripts et sons.';          C1 = '#D9632B'; C2 = '#5A1F3F' }
-    'ItemsTemplate'       = @{ Order = 3; Big = 'Objets'; Title = 'Objets';                  Desc = "Scènes d'exemple pour créer des objets.";                    C1 = '#2F7FD9'; C2 = '#1E2A6B' }
+    ''                    = @{ Order = 0; Big = 'Empty';   Title = 'Empty project';             Desc = 'Just the SDK. The best start for your own world.';   C1 = '#7B5CF5'; C2 = '#2A1E6E' }
+    'SimpleWorldTemplate' = @{ Order = 1; Big = 'World';  Title = 'Simple world';            Desc = 'A small starter scene with terrain and lighting.';        C1 = '#1FA38A'; C2 = '#123F4E' }
+    'WorldTemplate'       = @{ Order = 2; Big = 'Lounge'; Title = 'Full world (sample)'; Desc = 'The demo lounge, with scripts and sounds.';          C1 = '#D9632B'; C2 = '#5A1F3F' }
+    'ItemsTemplate'       = @{ Order = 3; Big = 'Items'; Title = 'Items';                  Desc = "Sample scenes for creating items.";                    C1 = '#2F7FD9'; C2 = '#1E2A6B' }
 }
 
 $CardXaml = @'
@@ -1129,8 +1129,8 @@ function Build-NewCards {
     $list = @([pscustomobject]@{ Name = ''; SizeMB = 0 }) + $tpl
     $list = $list | Sort-Object { if ($CardInfo.ContainsKey($_.Name)) { $CardInfo[$_.Name].Order } else { 99 } }
     foreach ($t in $list) {
-        $i = if ($CardInfo.ContainsKey($t.Name)) { $CardInfo[$t.Name] } else { @{ Big = $t.Name; Title = $t.Name; Desc = 'Exemple fourni par le SDK.'; C1 = '#6A6A6A'; C2 = '#2E2E2E' } }
-        $x = $CardXaml.Replace('@@C1@@', $i.C1).Replace('@@C2@@', $i.C2).Replace('@@SIZE@@', "$($base + $t.SizeMB) Mo")
+        $i = if ($CardInfo.ContainsKey($t.Name)) { $CardInfo[$t.Name] } else { @{ Big = $t.Name; Title = $t.Name; Desc = 'Sample provided by the SDK.'; C1 = '#6A6A6A'; C2 = '#2E2E2E' } }
+        $x = $CardXaml.Replace('@@C1@@', $i.C1).Replace('@@C2@@', $i.C2).Replace('@@SIZE@@', "$($base + $t.SizeMB) MB")
         foreach ($k in 'Big', 'Title', 'Desc') { $x = $x.Replace("@@$($k.ToUpper())@@", [Security.SecurityElement]::Escape([string]$i[$k])) }
         $card = [Windows.Markup.XamlReader]::Parse($x)
         $card.Tag = $t.Name
@@ -1142,11 +1142,11 @@ function Build-NewCards {
 
 function Test-NewForm {
     $n = $ui.TxtNewName.Text.Trim(); $d = $ui.TxtNewDir.Text.Trim(); $msg = ''
-    if (-not $n) { $msg = 'Donne un nom au projet.' }
-    elseif ($n -notmatch '^[A-Za-z0-9][A-Za-z0-9 _\-]{0,48}$') { $msg = 'Nom invalide : seulement des lettres sans accent, chiffres, espaces et tirets (50 caractères max).' }
-    elseif (-not $d) { $msg = 'Choisis un emplacement.' }
-    elseif ($d -notmatch '^[A-Za-z]:\\') { $msg = "L'emplacement doit être un chemin complet, par exemple D:\Somnium\Projects." }
-    elseif (Test-Path -LiteralPath (Join-Path $d $n)) { $msg = 'Un dossier porte déjà ce nom à cet emplacement.' }
+    if (-not $n) { $msg = 'Give the project a name.' }
+    elseif ($n -notmatch '^[A-Za-z0-9][A-Za-z0-9 _\-]{0,48}$') { $msg = 'Invalid name: only unaccented letters, digits, spaces and dashes (50 characters max).' }
+    elseif (-not $d) { $msg = 'Choose a location.' }
+    elseif ($d -notmatch '^[A-Za-z]:\\') { $msg = "The location must be a full path, for example D:\Somnium\Projects." }
+    elseif (Test-Path -LiteralPath (Join-Path $d $n)) { $msg = 'A folder with this name already exists at this location.' }
     $ok = -not $msg
     $ui.IcoNewName.Text = if ($ok) { [string][char]0xE73E } else { [string][char]0xE711 }
     $ui.IcoNewName.Foreground = if ($ok) { '#6FCF97' } else { '#E87070' }
@@ -1158,14 +1158,14 @@ function Test-NewForm {
 
 function Show-NewPage {
     $sdks = @(Get-SdkVersions)
-    if (-not $sdks.Count) { throw "Aucun SDK installé. Va dans l'onglet SDK pour le télécharger." }
+    if (-not $sdks.Count) { throw "No SDK installed. Go to the SDK tab to download it." }
     $ui.CmbNewSdk.ItemsSource = $sdks
     $ui.CmbNewSdk.SelectedIndex = 0
     $ui.PnlNewSdk.Visibility = if ($sdks.Count -gt 1) { 'Visible' } else { 'Collapsed' }
     Build-NewCards
     $dir = (Get-Config).projectsDir
-    $name = 'Nouveau projet'; $k = 2
-    while (Test-Path -LiteralPath (Join-Path $dir $name)) { $name = "Nouveau projet $k"; $k++ }
+    $name = 'New project'; $k = 2
+    while (Test-Path -LiteralPath (Join-Path $dir $name)) { $name = "New project $k"; $k++ }
     $ui.TxtNewDir.Text = $dir
     $ui.TxtNewName.Text = $name
     Test-NewForm
@@ -1181,7 +1181,7 @@ $ui.BtnNewCancel.Add_Click({ Show-Page 'Projects' })
 $ui.BtnNewBrowse.Add_Click({
     try {
         $fb = New-Object System.Windows.Forms.FolderBrowserDialog
-        $fb.Description = 'Dossier où créer le projet'
+        $fb.Description = 'Folder where the project will be created'
         if (Test-Path -LiteralPath $ui.TxtNewDir.Text) { $fb.SelectedPath = $ui.TxtNewDir.Text }
         if ($fb.ShowDialog() -eq 'OK') { $ui.TxtNewDir.Text = $fb.SelectedPath }
     } catch { Show-Error $win $_ }
@@ -1191,14 +1191,14 @@ $ui.BtnNewCreate.Add_Click({
         $n = $ui.TxtNewName.Text.Trim(); $d = $ui.TxtNewDir.Text.Trim().TrimEnd('\')
         $keep = if ($script:NewTemplate) { @($script:NewTemplate) } else { @() }
         $ui.BtnNewCreate.IsEnabled = $false; $ui.BtnNewCancel.IsEnabled = $false
-        $ui.TxtNewMsg.Foreground = '#A8A8A8'; $ui.TxtNewMsg.Text = 'Création du projet en cours...'
+        $ui.TxtNewMsg.Foreground = '#A8A8A8'; $ui.TxtNewMsg.Text = 'Creating project...'
         Invoke-UiPump
         $p = New-SomniumProject $n $d ([string]$ui.CmbNewSdk.SelectedItem) $keep
         $c = Get-Config; $c.projectsDir = $d; Save-Config $c
         $ui.TxtSearch.Text = ''
         Show-Page 'Projects'
         Refresh-All
-        Set-Status "Projet créé : $p. Clique sur « Ouvrir le projet » (le premier chargement prend plusieurs minutes)."
+        Set-Status "Project created: $p. Click 'Open project' (the first load takes several minutes)."
     } catch { Test-NewForm; Show-Error $win $_ }
     finally { $ui.BtnNewCancel.IsEnabled = $true }
 })
@@ -1209,41 +1209,41 @@ function Invoke-OpenProject($Row) {
     if (-not $Row -or -not $Row.Exists) { return }
     $missing = Open-InUnity $Row.Path
     if ($missing) { Ask-InstallUnity $win $missing }
-    else { Set-Status "Unity démarre avec « $($Row.Name) ». Le premier chargement prend plusieurs minutes." }
+    else { Set-Status "Unity is starting with '$($Row.Name)'. The first load takes several minutes." }
 }
 
 function Invoke-UpdateProject($Row) {
     $latest = @(Get-SdkVersions)[0]
     $cur = Get-ProjectSdkVersion $Row.Path
     if ($cur -eq $latest) {
-        [System.Windows.MessageBox]::Show($win, "Ce projet utilise déjà le SDK $latest, le plus récent installé.", 'Somnium Companion') | Out-Null
+        [System.Windows.MessageBox]::Show($win, "This project already uses SDK $latest, the latest one installed.", 'Somnium Companion') | Out-Null
         return
     }
-    $msg = "Passer « $($Row.Name) » du SDK $cur au SDK $latest ?`n`nL'ancien SDK sera gardé dans le dossier _SdkBackup du projet. Tes propres fichiers ne sont pas touchés. Unity doit être fermé."
-    if ([System.Windows.MessageBox]::Show($win, $msg, 'Mettre à jour le SDK', 'YesNo', 'Question') -ne 'Yes') { return }
-    Set-Status 'Mise à jour du SDK en cours...'
+    $msg = "Move '$($Row.Name)' from SDK $cur to SDK $latest?`n`nThe old SDK will be kept in the project's _SdkBackup folder. Your own files are not touched. Unity must be closed."
+    if ([System.Windows.MessageBox]::Show($win, $msg, 'Update SDK', 'YesNo', 'Question') -ne 'Yes') { return }
+    Set-Status 'Updating SDK...'
     $bak = Update-ProjectSdk $Row.Path $latest
     Refresh-All
-    Set-Status "« $($Row.Name) » est passé au SDK $latest. Ancienne version gardée dans $bak"
+    Set-Status "'$($Row.Name)' now uses SDK $latest. Old version kept in $bak"
 }
 
 function Invoke-RemoveProject($Row) {
-    $msg = "Retirer « $($Row.Name) » de la liste ?`n`nLes fichiers du projet restent sur le disque."
-    if ([System.Windows.MessageBox]::Show($win, $msg, 'Retirer de la liste', 'YesNo', 'Question') -ne 'Yes') { return }
+    $msg = "Remove '$($Row.Name)' from the list?`n`nThe project files stay on disk."
+    if ([System.Windows.MessageBox]::Show($win, $msg, 'Remove from list', 'YesNo', 'Question') -ne 'Yes') { return }
     Unregister-Project $Row.Path
     Refresh-All
-    Set-Status "« $($Row.Name) » retiré de la liste."
+    Set-Status "'$($Row.Name)' removed from the list."
 }
 
 function Invoke-BackupProject($Row) {
     if (-not $Row -or -not $Row.Exists) { return }
     $script:BackupName = $Row.Name
-    Set-Status "Sauvegarde de « $($Row.Name) » : 0 %"
-    $zip = New-ProjectBackup $Row.Path { param($pct) $ui.TxtStatus.Text = "Sauvegarde de « $($script:BackupName) » : $pct %"; $ui.TxtMgStatus.Text = $ui.TxtStatus.Text }
+    Set-Status "Backing up '$($Row.Name)': 0%"
+    $zip = New-ProjectBackup $Row.Path { param($pct) $ui.TxtStatus.Text = "Backing up '$($script:BackupName)': $pct%"; $ui.TxtMgStatus.Text = $ui.TxtStatus.Text }
     $mb = [math]::Round((Get-Item $zip).Length / 1MB)
-    Set-Status "Sauvegarde créée ($mb Mo) : $zip"
-    $msg = "Sauvegarde de « $($Row.Name) » créée ($mb Mo).`n`n$zip`n`nOuvrir le dossier des sauvegardes ?"
-    if ([System.Windows.MessageBox]::Show($win, $msg, 'Sauvegarde', 'YesNo', 'Information') -eq 'Yes') { Start-Process explorer.exe "/select,`"$zip`"" }
+    Set-Status "Backup created ($mb MB): $zip"
+    $msg = "Backup of '$($Row.Name)' created ($mb MB).`n`n$zip`n`nOpen the backups folder?"
+    if ([System.Windows.MessageBox]::Show($win, $msg, 'Backup', 'YesNo', 'Information') -eq 'Yes') { Start-Process explorer.exe "/select,`"$zip`"" }
 }
 
 function Show-MoreMenu($Button, $Row) {
@@ -1251,11 +1251,11 @@ function Show-MoreMenu($Button, $Row) {
     $itemStyle = $win.Resources[[System.Windows.Controls.MenuItem]]
     $m = New-Object System.Windows.Controls.ContextMenu
     $m.Style = $win.Resources[[System.Windows.Controls.ContextMenu]]
-    $i1 = New-Object System.Windows.Controls.MenuItem; $i1.Style = $itemStyle; $i1.Header = 'Ouvrir le dossier du projet'; $i1.IsEnabled = [bool]$Row.Exists
+    $i1 = New-Object System.Windows.Controls.MenuItem; $i1.Style = $itemStyle; $i1.Header = 'Open project folder'; $i1.IsEnabled = [bool]$Row.Exists
     $i1.Add_Click({ try { Start-Process explorer.exe "`"$($script:MenuRow.Path)`"" } catch { Show-Error $win $_ } })
-    $i2 = New-Object System.Windows.Controls.MenuItem; $i2.Style = $itemStyle; $i2.Header = 'Créer une sauvegarde'; $i2.IsEnabled = [bool]$Row.Exists
+    $i2 = New-Object System.Windows.Controls.MenuItem; $i2.Style = $itemStyle; $i2.Header = 'Create backup'; $i2.IsEnabled = [bool]$Row.Exists
     $i2.Add_Click({ try { Invoke-BackupProject $script:MenuRow } catch { Set-Status ''; Show-Error $win $_ } })
-    $i3 = New-Object System.Windows.Controls.MenuItem; $i3.Style = $itemStyle; $i3.Header = 'Retirer le projet'
+    $i3 = New-Object System.Windows.Controls.MenuItem; $i3.Style = $itemStyle; $i3.Header = 'Remove project'
     $i3.Background = '#D13B3B'; $i3.Foreground = 'White'; $i3.FontWeight = 'Bold'
     $i3.Add_Click({ try { Invoke-RemoveProject $script:MenuRow } catch { Show-Error $win $_ } })
     foreach ($i in $i1, $i2, $i3) { $m.Items.Add($i) | Out-Null }
@@ -1301,25 +1301,25 @@ $ui.PkgList.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEve
         switch ([string]$btn.Tag) {
             'update' { Invoke-UpdateProject $proj }
             'add' {
-                Set-Status "Ajout de « $($pk.Name) »..."
+                Set-Status "Adding '$($pk.Name)'..."
                 Add-ProjectTemplate $proj.Path $pk.Id
-                Set-Status "« $($pk.Name) » ajouté au projet."
+                Set-Status "'$($pk.Name)' added to the project."
             }
             'restore' {
                 Restore-ProjectUnityPackage $proj.Path $pk.Id
-                Set-Status "$($pk.Name) remis en version $($pk.Latest). Unity fera le changement à sa prochaine ouverture."
+                Set-Status "$($pk.Name) restored to version $($pk.Latest). Unity will apply the change the next time it opens."
             }
             'remove' {
                 if ($pk.Kind -eq 'template') {
-                    $msg = "Retirer « $($pk.Name) » du projet ?`n`nLe dossier va à la Corbeille. Si une de tes scènes utilise des objets de cet exemple, ils apparaîtront manquants."
-                    if ([System.Windows.MessageBox]::Show($win, $msg, 'Retirer un exemple', 'YesNo', 'Question') -ne 'Yes') { return }
+                    $msg = "Remove '$($pk.Name)' from the project?`n`nThe folder goes to the Recycle Bin. If one of your scenes uses objects from this sample, they will show up as missing."
+                    if ([System.Windows.MessageBox]::Show($win, $msg, 'Remove sample', 'YesNo', 'Question') -ne 'Yes') { return }
                     Remove-ProjectTemplate $proj.Path $pk.Id
                 } else {
-                    $msg = "Retirer le paquet « $($pk.Name) » du projet ?`n`nUne copie de l'ancien manifest.json est gardée à côté (manifest.json.bak)."
-                    if ([System.Windows.MessageBox]::Show($win, $msg, 'Retirer un paquet', 'YesNo', 'Question') -ne 'Yes') { return }
+                    $msg = "Remove the package '$($pk.Name)' from the project?`n`nA copy of the old manifest.json is kept next to it (manifest.json.bak)."
+                    if ([System.Windows.MessageBox]::Show($win, $msg, 'Remove package', 'YesNo', 'Question') -ne 'Yes') { return }
                     Set-ProjectUnityPackage $proj.Path $pk.Id ''
                 }
-                Set-Status "« $($pk.Name) » retiré du projet."
+                Set-Status "'$($pk.Name)' removed from the project."
             }
         }
         Update-Manage
@@ -1350,22 +1350,22 @@ $ui.NavProjects.Add_Click({ Show-Page 'Projects' })
 $ui.NavSdk.Add_Click({ Show-Page 'Sdk' })
 $ui.NavLogs.Add_Click({ Show-Page 'Logs' })
 $ui.TxtSearch.Add_TextChanged({ Update-List })
-$ui.BtnRefresh.Add_Click({ try { Refresh-All; Set-Status 'Liste actualisée.' } catch { Show-Error $win $_ } })
+$ui.BtnRefresh.Add_Click({ try { Refresh-All; Set-Status 'List refreshed.' } catch { Show-Error $win $_ } })
 
 $ui.BtnNew.Add_Click({ try { Show-NewPage } catch { Show-Error $win $_ } })
 
 $ui.BtnAdd.Add_Click({
     try {
         $fb = New-Object System.Windows.Forms.FolderBrowserDialog
-        $fb.Description = 'Choisis le dossier du projet Unity (celui qui contient Assets)'
+        $fb.Description = 'Choose the Unity project folder (the one that contains Assets)'
         if ($fb.ShowDialog() -ne 'OK') { return }
         $p = $fb.SelectedPath
         if (-not ((Test-Path (Join-Path $p 'Assets')) -and (Test-Path (Join-Path $p 'ProjectSettings')))) {
-            throw "Ce dossier n'est pas un projet Unity (il manque Assets ou ProjectSettings)."
+            throw "This folder is not a Unity project (Assets or ProjectSettings is missing)."
         }
         Register-Project (Split-Path $p -Leaf) $p
         Refresh-All
-        Set-Status "Projet ajouté : $p"
+        Set-Status "Project added: $p"
     } catch { Show-Error $win $_ }
 })
 
@@ -1373,25 +1373,25 @@ $ui.BtnAdd.Add_Click({
 
 function Check-SdkUpdate([bool]$Manual) {
     try {
-        if ($Manual) { $ui.TxtUpdate.Foreground = '#A8A8A8'; $ui.TxtUpdate.Text = 'Vérification...'; Invoke-UiPump }
+        if ($Manual) { $ui.TxtUpdate.Foreground = '#A8A8A8'; $ui.TxtUpdate.Text = 'Checking...'; Invoke-UiPump }
         $info = Get-RemoteSdkInfo
         if (Test-SdkIsNewer $info.Version @(Get-SdkVersions)) {
-            $ui.TxtUpdate.Text = "Nouveau SDK $($info.Version) disponible ($($info.SizeMB) Mo, publié le $($info.Modified.ToString('dd/MM/yyyy')))."
+            $ui.TxtUpdate.Text = "New SDK $($info.Version) available ($($info.SizeMB) MB, published $($info.Modified.ToString('yyyy-MM-dd')))."
             $ui.TxtUpdate.Foreground = '#F2B866'
-            $ui.BtnGetSdk.Content = "Télécharger le SDK $($info.Version)"
+            $ui.BtnGetSdk.Content = "Download SDK $($info.Version)"
             $ui.BtnGetSdk.Visibility = 'Visible'
-            Set-Status "Nouveau SDK $($info.Version) disponible : va dans l'onglet SDK pour le télécharger."
+            Set-Status "New SDK $($info.Version) available: go to the SDK tab to download it."
         } else {
-            $ui.TxtUpdate.Text = "À jour : la dernière version en ligne est la $($info.Version)."
+            $ui.TxtUpdate.Text = "Up to date: the latest version online is $($info.Version)."
             $ui.TxtUpdate.Foreground = '#6FCF97'
             $ui.BtnGetSdk.Visibility = 'Collapsed'
-            Write-Log "SDK à jour (en ligne : $($info.Version))."
+            Write-Log "SDK up to date (online: $($info.Version))."
         }
     } catch {
         $ui.BtnGetSdk.Visibility = 'Collapsed'
         $ui.TxtUpdate.Foreground = '#A8A8A8'
-        $ui.TxtUpdate.Text = if ($Manual) { "Vérification impossible (pas d'internet ou serveur Somnium injoignable)." } else { '' }
-        Write-Log "Vérification du SDK impossible : $($_.Exception.Message)"
+        $ui.TxtUpdate.Text = if ($Manual) { "Could not check (no internet or Somnium server unreachable)." } else { '' }
+        Write-Log "SDK check failed: $($_.Exception.Message)"
     }
     Update-NavDot
 }
@@ -1401,10 +1401,10 @@ $ui.BtnCheck.Add_Click({ Check-SdkUpdate $true })
 $ui.BtnGetSdk.Add_Click({
     try {
         $ui.BtnGetSdk.IsEnabled = $false; $ui.BtnCheck.IsEnabled = $false
-        $v = Install-RemoteSdk { param($pct) $ui.TxtUpdate.Text = "Téléchargement du SDK : $pct %" }
+        $v = Install-RemoteSdk { param($pct) $ui.TxtUpdate.Text = "Downloading SDK: $pct%" }
         Refresh-All
         Check-SdkUpdate $false
-        Set-Status "SDK $v installé. Pour l'appliquer à un projet existant : bouton « Gérer le projet » sur sa ligne."
+        Set-Status "SDK $v installed. To apply it to an existing project, use the 'Manage project' button on its row."
     } catch { Check-SdkUpdate $false; Show-Error $win $_ }
     finally { $ui.BtnGetSdk.IsEnabled = $true; $ui.BtnCheck.IsEnabled = $true }
 })
@@ -1412,47 +1412,47 @@ $ui.BtnGetSdk.Add_Click({
 $ui.BtnImport.Add_Click({
     try {
         $of = New-Object Microsoft.Win32.OpenFileDialog
-        $of.Filter = 'SDK Somnium (*.zip)|*.zip'
-        $of.Title = 'Choisis le zip du SDK Somnium Space'
+        $of.Filter = 'Somnium SDK (*.zip)|*.zip'
+        $of.Title = 'Choose the Somnium Space SDK zip'
         if (-not $of.ShowDialog($win)) { return }
-        Set-Status 'Ajout du SDK en cours (environ une minute)...'
+        Set-Status 'Adding SDK (about a minute)...'
         $v = Import-SdkZip $of.FileName
         Refresh-All
-        Set-Status "SDK $v ajouté."
+        Set-Status "SDK $v added."
     } catch { Set-Status ''; Show-Error $win $_ }
 })
 
 $ui.BtnInstallUnity.Add_Click({
     try {
-        if ($script:MissingUnity) { Open-UnityHubInstall $script:MissingUnity; Set-Status "Unity Hub s'ouvre. Installe la version proposée, puis clique sur Actualiser." }
+        if ($script:MissingUnity) { Open-UnityHubInstall $script:MissingUnity; Set-Status "Unity Hub is opening. Install the suggested version, then click Refresh." }
     } catch { Show-Error $win $_ }
 })
 
 # ---- mise a jour de l'outil
 
-$ui.TxtApp.Text = "Version installée : $AppVersion" + $(if ($ExePath) { "   (dossier $AppDir)" } else { '   (lancé depuis le script)' })
+$ui.TxtApp.Text = "Installed version: $AppVersion" + $(if ($ExePath) { "   (folder $AppDir)" } else { '   (running from the script)' })
 
 function Check-AppUpdate([bool]$Manual) {
     try {
-        if ($Manual) { $ui.TxtAppUpdate.Foreground = '#A8A8A8'; $ui.TxtAppUpdate.Text = 'Vérification...'; Invoke-UiPump }
+        if ($Manual) { $ui.TxtAppUpdate.Foreground = '#A8A8A8'; $ui.TxtAppUpdate.Text = 'Checking...'; Invoke-UiPump }
         $script:AppInfo = Get-RemoteAppInfo
         if (Test-AppIsNewer $script:AppInfo.Version) {
-            $ui.TxtAppUpdate.Text = "Nouvelle version $($script:AppInfo.Version) de Somnium Companion disponible."
+            $ui.TxtAppUpdate.Text = "New Somnium Companion version $($script:AppInfo.Version) available."
             $ui.TxtAppUpdate.Foreground = '#F2B866'
-            $ui.BtnAppUpdate.Content = "Installer la version $($script:AppInfo.Version)"
+            $ui.BtnAppUpdate.Content = "Install version $($script:AppInfo.Version)"
             $ui.BtnAppUpdate.Visibility = 'Visible'
-            Set-Status "Nouvelle version $($script:AppInfo.Version) de Somnium Companion : va dans l'onglet SDK pour l'installer."
+            Set-Status "New Somnium Companion version $($script:AppInfo.Version): go to the SDK tab to install it."
         } else {
-            $ui.TxtAppUpdate.Text = "À jour : la dernière version publiée est la $($script:AppInfo.Version)."
+            $ui.TxtAppUpdate.Text = "Up to date: the latest published version is $($script:AppInfo.Version)."
             $ui.TxtAppUpdate.Foreground = '#6FCF97'
             $ui.BtnAppUpdate.Visibility = 'Collapsed'
-            Write-Log "Somnium Companion à jour (en ligne : $($script:AppInfo.Version))."
+            Write-Log "Somnium Companion up to date (online: $($script:AppInfo.Version))."
         }
     } catch {
         $ui.BtnAppUpdate.Visibility = 'Collapsed'
         $ui.TxtAppUpdate.Foreground = '#A8A8A8'
-        $ui.TxtAppUpdate.Text = if ($Manual) { "Vérification impossible (pas d'internet ou GitHub injoignable)." } else { '' }
-        Write-Log "Vérification de Somnium Companion impossible : $($_.Exception.Message)"
+        $ui.TxtAppUpdate.Text = if ($Manual) { "Could not check (no internet or GitHub unreachable)." } else { '' }
+        Write-Log "Somnium Companion check failed: $($_.Exception.Message)"
     }
     Update-NavDot
 }
@@ -1463,8 +1463,8 @@ $ui.BtnAppUpdate.Add_Click({
     try {
         if (-not $ExePath) { Start-Process $script:AppInfo.Page; return }
         $ui.BtnAppUpdate.IsEnabled = $false; $ui.BtnAppCheck.IsEnabled = $false
-        Install-AppUpdate $script:AppInfo { param($pct) $ui.TxtAppUpdate.Text = "Téléchargement de la mise à jour : $pct %" }
-        $ui.TxtAppUpdate.Text = 'Mise à jour installée. Redémarrage...'; Invoke-UiPump
+        Install-AppUpdate $script:AppInfo { param($pct) $ui.TxtAppUpdate.Text = "Downloading update: $pct%" }
+        $ui.TxtAppUpdate.Text = 'Update installed. Restarting...'; Invoke-UiPump
         Start-Process -FilePath $ExePath -ArgumentList '--restart'
         $win.Close()
     } catch { Check-AppUpdate $false; Show-Error $win $_ }
@@ -1473,7 +1473,7 @@ $ui.BtnAppUpdate.Add_Click({
 
 Show-Page 'Projects'
 Refresh-All
-Write-Log "Somnium Companion $AppVersion démarré."
+Write-Log "Somnium Companion $AppVersion started."
 
 # Verification automatique a l'ouverture, une fois la fenetre affichee.
 $win.Add_ContentRendered({ Check-SdkUpdate $false; Check-AppUpdate $false })
