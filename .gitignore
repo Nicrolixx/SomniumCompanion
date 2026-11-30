@@ -1,0 +1,7 @@
+# reglages personnels et notes locales
+config.json
+DESIGN.md
+# fichiers construits (publies dans les Releases, pas dans le code)
+*.exe
+dist/
+build/Version.cs
