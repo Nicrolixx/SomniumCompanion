@@ -19,14 +19,18 @@ No administrator rights needed. For a version without installation, take `Somniu
 
 - Downloads the official Somnium SDK and tells you when a new version is out.
 - Creates a Unity project from the SDK (empty, or with one of the samples).
-- Lists your projects, opens them in the right Unity version, backs them up as a zip.
+- Lists your projects and opens them in the right Unity version.
+- Duplicates, renames or deletes a project (deleted projects go to the Recycle Bin).
+- Backs up a project as a zip, and restores or deletes its backups.
 - Updates the SDK of an existing project while keeping a copy of the old one.
+- Shows the size of a project and can clean its Unity cache (`Library`).
 - Updates itself: SDK tab, "Somnium Companion" card.
+- English and French interface (Settings page; follows the Windows language by default).
 
 ## Where things are stored
 
 - Settings: `%APPDATA%\SomniumCompanion\config.json`
-- Downloaded SDKs, projects, backups: the `Somnium` folder in your user folder (change the `dataRoot` key in the settings file to move it).
+- Downloaded SDKs and backups: the `Somnium` folder in your user folder. Change it in the Settings page.
 
 ## Build it yourself
 
@@ -36,4 +40,6 @@ Windows 10 or 11, nothing to install:
 powershell -ExecutionPolicy Bypass -File build\build.ps1
 ```
 
-The program is a PowerShell + WPF script (`SomniumCompanion.ps1`) embedded in a small C# exe (`build\Launcher.cs`). The installer is `build\Setup.cs`. Code comments are in French.
+The program is a PowerShell + WPF script (`SomniumCompanion.ps1`, English) embedded in a small C# exe (`build\Launcher.cs`). The French version is generated at build time from the tables in `build\lang`. The installer is `build\Setup.cs`. Code comments are in French.
+
+To publish a version: change `$AppVersion` in `SomniumCompanion.ps1`, edit `RELEASE_NOTES.md`, commit, then push a tag such as `v1.3.0`. GitHub builds and publishes the release by itself.

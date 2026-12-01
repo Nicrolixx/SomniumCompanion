@@ -1,0 +1,344 @@
+<<"Copy failed (robocopy code $($p.ExitCode))."
+>>"La copie a échoué (robocopy code $($p.ExitCode))."
+<<"File not found: $ZipPath"
+>>"Fichier introuvable : $ZipPath"
+<<"This zip does not contain a Unity project (ProjectVersion.txt is missing)."
+>>"Ce zip ne contient pas de projet Unity (ProjectVersion.txt absent)."
+<<"Could not find the version number. Rename the zip, for example SomniumSpaceSDK_3.2.1.zip."
+>>"Impossible de trouver le numéro de version. Renomme le zip, par exemple SomniumSpaceSDK_3.2.1.zip."
+<<"SDK $ver is already installed."
+>>"Le SDK $ver est déjà installé."
+<<"Unexpected response from the Somnium server."
+>>"Réponse inattendue du serveur Somnium."
+<<"Version number not found in the online SDK."
+>>"Numéro de version introuvable dans le SDK en ligne."
+<<"Incomplete download. Try again."
+>>"Téléchargement incomplet. Réessaie."
+<<"Version number not found on GitHub."
+>>"Numéro de version introuvable sur GitHub."
+<<"Version $ver on GitHub does not contain SomniumCompanion.exe."
+>>"La version $ver sur GitHub ne contient pas SomniumCompanion.exe."
+<<"Automatic update only works from Somnium Companion.exe."
+>>"La mise à jour automatique ne marche que depuis Somnium Companion.exe."
+<<"Unexpected download address: $($Info.Url)"
+>>"Adresse de téléchargement inattendue : $($Info.Url)"
+<<"The downloaded file is not a valid program."
+>>"Le fichier téléchargé n'est pas un programme valide."
+<<"The downloaded file does not match the one published on GitHub (different checksum)."
+>>"Le fichier téléchargé ne correspond pas à celui publié sur GitHub (empreinte différente)."
+<<"Cannot write to $AppDir. Run the installer again to update."
+>>"Impossible d'écrire dans $AppDir. Relance l'installateur pour mettre à jour."
+<<"Invalid name. Use only unaccented letters, digits, spaces and dashes (50 characters max)."
+>>"Nom invalide. Utilise seulement des lettres sans accent, chiffres, espaces, tirets (50 caractères max)."
+<<"SDK $SdkVersion not found."
+>>"SDK $SdkVersion introuvable."
+<<"This folder already exists: $dest"
+>>"Ce dossier existe déjà : $dest"
+<<"This project is open in Unity. Close Unity and try again."
+>>"Ce projet est ouvert dans Unity. Ferme Unity puis réessaie."
+<<.Replace('?', 'unknown')
+>>.Replace('?', 'inconnu')
+<<"Project not found: $ProjectPath"
+>>"Projet introuvable : $ProjectPath"
+<<$tip = 'Add to project'
+>>$tip = 'Ajouter au projet'
+<<$tip = 'Remove from project'
+>>$tip = 'Retirer du projet'
+<<$tip = 'Update'
+>>$tip = 'Mettre à jour'
+<<'Restore the version required by the SDK'
+>>'Remettre la version demandée par le SDK'
+<<'Not installed'
+>>'Non installé'
+<<{ 'Installed' }
+>>{ 'Installé' }
+<<'Official sample'
+>>'Exemple officiel'
+<<'Official'
+>>'Officiel'
+<<"Sample: $($t.Name)"
+>>"Exemple : $($t.Name)"
+<<($($t.SizeMB) MB)
+>>($($t.SizeMB) Mo)
+<<'Unity (required by the SDK)'
+>>'Unity (requis par le SDK)'
+<<'Added by you'
+>>'Ajouté par toi'
+<<"No SDK installed. Go to the SDK tab to download it."
+>>"Aucun SDK installé. Va dans l'onglet SDK pour le télécharger."
+<<"No SDK installed. Click 'Check for updates' or add a .zip."
+>>"Aucun SDK installé. Clique sur « Vérifier les mises à jour » ou ajoute un .zip."
+<<"No SDK installed."
+>>"Aucun SDK installé."
+<<"Sample $Name does not exist in SDK $ref."
+>>"L'exemple $Name n'existe pas dans le SDK $ref."
+<<"Sample $Name is already in the project."
+>>"L'exemple $Name est déjà dans le projet."
+<<"manifest.json not found in the project."
+>>"manifest.json introuvable dans le projet."
+<<"The SDK does not require this package."
+>>"Le SDK ne demande pas ce paquet."
+<<"just now"
+>>"à l'instant"
+<<"$([int][math]::Floor($s.TotalMinutes)) min ago"
+>>"il y a $([int][math]::Floor($s.TotalMinutes)) min"
+<<"$([int][math]::Floor($s.TotalHours)) h ago"
+>>"il y a $([int][math]::Floor($s.TotalHours)) h"
+<<{ 'yesterday' }
+>>{ 'hier' }
+<<"$([int][math]::Floor($s.TotalDays)) days ago"
+>>"il y a $([int][math]::Floor($s.TotalDays)) jours"
+<<"$([int][math]::Floor($s.TotalDays / 30)) mo ago"
+>>"il y a $([int][math]::Floor($s.TotalDays / 30)) mois"
+<<"over a year ago"
+>>"il y a plus d'un an"
+<<'Folder not found'
+>>'Dossier introuvable'
+<<Text="Logs"
+>>Text="Journal"
+<<Text="Projects"
+>>Text="Projets"
+<<ToolTip="Refresh"
+>>ToolTip="Actualiser"
+<<Content="Create project"
+>>Content="Créer un projet"
+<<Content="Add existing project"
+>>Content="Ajouter un projet existant"
+<<Text="Search projects..."
+>>Text="Rechercher un projet..."
+<<Text="Project name"
+>>Text="Nom du projet"
+<<Text="Last modified"
+>>Text="Dernière modif."
+<<ToolTip="Favorite"
+>>ToolTip="Favori"
+<<Content="Open project"
+>>Content="Ouvrir le projet"
+<<Content="Manage project"
+>>Content="Gérer le projet"
+<<ToolTip="More actions"
+>>ToolTip="Plus d'actions"
+<<ToolTip="Back to projects"
+>>ToolTip="Retour aux projets"
+<<Text="Unity version"
+>>Text="Version de Unity"
+<<Text="Location:"
+>>Text="Emplacement :"
+<<Text="Manage packages"
+>>Text="Gérer les paquets"
+<<Text="Search packages..."
+>>Text="Rechercher un paquet..."
+<<Text="Name" FontWeight
+>>Text="Nom" FontWeight
+<<Text="Installed version"
+>>Text="Version installée"
+<<Text="Latest version"
+>>Text="Dernière version"
+<<Text="New project"
+>>Text="Nouveau projet"
+<<Text="Choose a template"
+>>Text="Choisis un modèle"
+<<Text="Configure project"
+>>Text="Configurer le projet"
+<<Text="Project location"
+>>Text="Emplacement du projet"
+<<Text="Choose folder"
+>>Text="Choisir un dossier"
+<<Text="Final location:"
+>>Text="Emplacement final :"
+<<Text="SDK version"
+>>Text="Version du SDK"
+<<Content="Cancel"
+>>Content="Annuler"
+<<Text="Somnium Space SDK"
+>>Text="SDK Somnium Space"
+<<Content="Download"
+>>Content="Télécharger"
+<<Content="Check for updates"
+>>Content="Vérifier les mises à jour"
+<<Content="Add SDK from a .zip"
+>>Content="Ajouter un SDK depuis un .zip"
+<<Content="Install this Unity"
+>>Content="Installer ce Unity"
+<<Content="Update"
+>>Content="Mettre à jour"
+<<"Error: $($Err.Exception.Message)"
+>>"Erreur : $($Err.Exception.Message)"
+<<"Unity $($vi.Version) is not installed on this PC.`n`nOpen Unity Hub to install it? (several GB)"
+>>"Unity $($vi.Version) n'est pas installé sur ce PC.`n`nOuvrir Unity Hub pour l'installer ? (plusieurs Go, choisis un dossier sur D:)"
+<<'Unity missing'
+>>'Unity manquant'
+<<"No project matches '$q'."
+>>"Aucun projet ne correspond à « $q »."
+<<"No projects yet. Click 'Create project'."
+>>"Aucun projet pour l'instant. Clique sur « Créer un projet »."
+<<"Unity versions found on this PC: "
+>>"Versions de Unity trouvées sur ce PC : "
+<<"No Unity found on this PC."
+>>"Aucun Unity trouvé sur ce PC."
+<<"Installed versions: "
+>>"Versions installées : "
+<<(folder
+>>(dossier
+<<"Unity $($vi.Version), required by SDK $($sdks[0]): installed."
+>>"Unity $($vi.Version), demandé par le SDK $($sdks[0]) : installé."
+<<"Unity $($vi.Version), required by SDK $($sdks[0]): missing."
+>>"Unity $($vi.Version), demandé par le SDK $($sdks[0]) : manquant."
+<<"Install Unity $($vi.Version)"
+>>"Installer Unity $($vi.Version)"
+<<Big = 'Empty'
+>>Big = 'Vide'
+<<'Empty project'
+>>'Projet vide'
+<<'Just the SDK. The best start for your own world.'
+>>'Juste le SDK. Le meilleur départ pour ton propre monde.'
+<<Big = 'World'
+>>Big = 'Monde'
+<<'Simple world'
+>>'Monde simple'
+<<'A small starter scene with terrain and lighting.'
+>>'Une petite scène de départ avec terrain et lumière.'
+<<'Full world (sample)'
+>>'Monde complet (exemple)'
+<<'The demo lounge, with scripts and sounds.'
+>>'Le lounge de démonstration, avec scripts et sons.'
+<<Big = 'Items'
+>>Big = 'Objets'
+<<Title = 'Items'
+>>Title = 'Objets'
+<<"Sample scenes for creating items."
+>>"Scènes d'exemple pour créer des objets."
+<<'Sample provided by the SDK.'
+>>'Exemple fourni par le SDK.'
+<<"$($base + $t.SizeMB) MB"
+>>"$($base + $t.SizeMB) Mo"
+<<'Give the project a name.'
+>>'Donne un nom au projet.'
+<<'Invalid name: only unaccented letters, digits, spaces and dashes (50 characters max).'
+>>'Nom invalide : seulement des lettres sans accent, chiffres, espaces et tirets (50 caractères max).'
+<<'Choose a location.'
+>>'Choisis un emplacement.'
+<<"The location must be a full path, for example D:\Somnium\Projects."
+>>"L'emplacement doit être un chemin complet, par exemple D:\Somnium\Projects."
+<<'A folder with this name already exists at this location.'
+>>'Un dossier porte déjà ce nom à cet emplacement.'
+<<New project
+>>Nouveau projet
+<<'Folder where the project will be created'
+>>'Dossier où créer le projet'
+<<'Creating project...'
+>>'Création du projet en cours...'
+<<"Project created: $p. Click 'Open project' (the first load takes several minutes)."
+>>"Projet créé : $p. Clique sur « Ouvrir le projet » (le premier chargement prend plusieurs minutes)."
+<<"Unity is starting with '$($Row.Name)'. The first load takes several minutes."
+>>"Unity démarre avec « $($Row.Name) ». Le premier chargement prend plusieurs minutes."
+<<"This project already uses SDK $latest, the latest one installed."
+>>"Ce projet utilise déjà le SDK $latest, le plus récent installé."
+<<"Move '$($Row.Name)' from SDK $cur to SDK $latest?`n`nThe old SDK will be kept in the project's _SdkBackup folder. Your own files are not touched. Unity must be closed."
+>>"Passer « $($Row.Name) » du SDK $cur au SDK $latest ?`n`nL'ancien SDK sera gardé dans le dossier _SdkBackup du projet. Tes propres fichiers ne sont pas touchés. Unity doit être fermé."
+<<'Update SDK'
+>>'Mettre à jour le SDK'
+<<'Updating SDK...'
+>>'Mise à jour du SDK en cours...'
+<<"'$($Row.Name)' now uses SDK $latest. Old version kept in $bak"
+>>"« $($Row.Name) » est passé au SDK $latest. Ancienne version gardée dans $bak"
+<<"Remove '$($Row.Name)' from the list?`n`nThe project files stay on disk."
+>>"Retirer « $($Row.Name) » de la liste ?`n`nLes fichiers du projet restent sur le disque."
+<<'Remove from list'
+>>'Retirer de la liste'
+<<"'$($Row.Name)' removed from the list."
+>>"« $($Row.Name) » retiré de la liste."
+<<"Backing up '$($Row.Name)': 0%"
+>>"Sauvegarde de « $($Row.Name) » : 0 %"
+<<"Backing up '$($script:BackupName)': $pct%"
+>>"Sauvegarde de « $($script:BackupName) » : $pct %"
+<<"Backup created ($mb MB): $zip"
+>>"Sauvegarde créée ($mb Mo) : $zip"
+<<"Backup of '$($Row.Name)' created ($mb MB).`n`n$zip`n`nOpen the backups folder?"
+>>"Sauvegarde de « $($Row.Name) » créée ($mb Mo).`n`n$zip`n`nOuvrir le dossier des sauvegardes ?"
+<<$msg, 'Backup',
+>>$msg, 'Sauvegarde',
+<<'Open project folder'
+>>'Ouvrir le dossier du projet'
+<<'Create backup'
+>>'Créer une sauvegarde'
+<<'Remove project'
+>>'Retirer le projet'
+<<"Adding '$($pk.Name)'..."
+>>"Ajout de « $($pk.Name) »..."
+<<"'$($pk.Name)' added to the project."
+>>"« $($pk.Name) » ajouté au projet."
+<<"$($pk.Name) restored to version $($pk.Latest). Unity will apply the change the next time it opens."
+>>"$($pk.Name) remis en version $($pk.Latest). Unity fera le changement à sa prochaine ouverture."
+<<"Remove '$($pk.Name)' from the project?`n`nThe folder goes to the Recycle Bin. If one of your scenes uses objects from this sample, they will show up as missing."
+>>"Retirer « $($pk.Name) » du projet ?`n`nLe dossier va à la Corbeille. Si une de tes scènes utilise des objets de cet exemple, ils apparaîtront manquants."
+<<'Remove sample'
+>>'Retirer un exemple'
+<<"Remove the package '$($pk.Name)' from the project?`n`nA copy of the old manifest.json is kept next to it (manifest.json.bak)."
+>>"Retirer le paquet « $($pk.Name) » du projet ?`n`nUne copie de l'ancien manifest.json est gardée à côté (manifest.json.bak)."
+<<'Remove package'
+>>'Retirer un paquet'
+<<"'$($pk.Name)' removed from the project."
+>>"« $($pk.Name) » retiré du projet."
+<<'List refreshed.'
+>>'Liste actualisée.'
+<<'Choose the Unity project folder (the one that contains Assets)'
+>>'Choisis le dossier du projet Unity (celui qui contient Assets)'
+<<"This folder is not a Unity project (Assets or ProjectSettings is missing)."
+>>"Ce dossier n'est pas un projet Unity (il manque Assets ou ProjectSettings)."
+<<"Project added: $p"
+>>"Projet ajouté : $p"
+<<'Checking...'
+>>'Vérification...'
+<<"New SDK $($info.Version) available ($($info.SizeMB) MB, published $($info.Modified.ToString('yyyy-MM-dd')))."
+>>"Nouveau SDK $($info.Version) disponible ($($info.SizeMB) Mo, publié le $($info.Modified.ToString('dd/MM/yyyy')))."
+<<"Download SDK $($info.Version)"
+>>"Télécharger le SDK $($info.Version)"
+<<"New SDK $($info.Version) available: go to the SDK tab to download it."
+>>"Nouveau SDK $($info.Version) disponible : va dans l'onglet SDK pour le télécharger."
+<<"Up to date: the latest version online is $($info.Version)."
+>>"À jour : la dernière version en ligne est la $($info.Version)."
+<<"SDK up to date (online: $($info.Version))."
+>>"SDK à jour (en ligne : $($info.Version))."
+<<"Could not check (no internet or Somnium server unreachable)."
+>>"Vérification impossible (pas d'internet ou serveur Somnium injoignable)."
+<<"SDK check failed: $($_.Exception.Message)"
+>>"Vérification du SDK impossible : $($_.Exception.Message)"
+<<"Downloading SDK: $pct%"
+>>"Téléchargement du SDK : $pct %"
+<<"SDK $v installed. To apply it to an existing project, use the 'Manage project' button on its row."
+>>"SDK $v installé. Pour l'appliquer à un projet existant : bouton « Gérer le projet » sur sa ligne."
+<<'Somnium SDK (*.zip)|*.zip'
+>>'SDK Somnium (*.zip)|*.zip'
+<<'Choose the Somnium Space SDK zip'
+>>'Choisis le zip du SDK Somnium Space'
+<<'Adding SDK (about a minute)...'
+>>'Ajout du SDK en cours (environ une minute)...'
+<<"SDK $v added."
+>>"SDK $v ajouté."
+<<"Unity Hub is opening. Install the suggested version, then click Refresh."
+>>"Unity Hub s'ouvre. Installe la version proposée, puis clique sur Actualiser."
+<<"Installed version: $AppVersion"
+>>"Version installée : $AppVersion"
+<<'   (running from the script)'
+>>'   (lancé depuis le script)'
+<<"New Somnium Companion version $($script:AppInfo.Version) available."
+>>"Nouvelle version $($script:AppInfo.Version) de Somnium Companion disponible."
+<<"Install version $($script:AppInfo.Version)"
+>>"Installer la version $($script:AppInfo.Version)"
+<<"New Somnium Companion version $($script:AppInfo.Version): go to the SDK tab to install it."
+>>"Nouvelle version $($script:AppInfo.Version) de Somnium Companion : va dans l'onglet SDK pour l'installer."
+<<"Up to date: the latest published version is $($script:AppInfo.Version)."
+>>"À jour : la dernière version publiée est la $($script:AppInfo.Version)."
+<<"Somnium Companion up to date (online: $($script:AppInfo.Version))."
+>>"Somnium Companion à jour (en ligne : $($script:AppInfo.Version))."
+<<"Could not check (no internet or GitHub unreachable)."
+>>"Vérification impossible (pas d'internet ou GitHub injoignable)."
+<<"Somnium Companion check failed: $($_.Exception.Message)"
+>>"Vérification de Somnium Companion impossible : $($_.Exception.Message)"
+<<"Downloading update: $pct%"
+>>"Téléchargement de la mise à jour : $pct %"
+<<'Update installed. Restarting...'
+>>'Mise à jour installée. Redémarrage...'
+<<"Somnium Companion $AppVersion started."
+>>"Somnium Companion $AppVersion démarré."

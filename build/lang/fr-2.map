@@ -1,0 +1,126 @@
+<<Text="Settings"
+>>Text="Réglages"
+<<Content="Clean Library"
+>>Content="Vider le cache Unity"
+<<Text="Data folder"
+>>Text="Dossier des données"
+<<Text="Downloaded SDKs and project backups are stored here. Pick a drive with free space."
+>>Text="Les SDK téléchargés et les sauvegardes de projets sont rangés ici. Choisis un disque qui a de la place."
+<<Content="Change folder..."
+>>Content="Changer de dossier..."
+<<Content="Open" Margin
+>>Content="Ouvrir" Margin
+<<Text="Language"
+>>Text="Langue"
+<<Text="Links"
+>>Text="Liens"
+<<Content="Somnium SDK documentation"
+>>Content="Documentation du SDK Somnium"
+<<Content="Somnium Space website"
+>>Content="Site de Somnium Space"
+<<Content="Somnium Space Discord"
+>>Content="Discord de Somnium Space"
+<<Content="Somnium Companion on GitHub"
+>>Content="Somnium Companion sur GitHub"
+<<"The project was not deleted."
+>>"Le projet n'a pas été supprimé."
+<<"This zip is not a project backup."
+>>"Ce zip n'est pas une sauvegarde de projet."
+<<"Could not replace $dst"
+>>"Impossible de remplacer $dst"
+<<"Could not delete the Library folder. Close any program using it and try again."
+>>"Impossible d'effacer le dossier Library. Ferme les programmes qui l'utilisent, puis réessaie."
+<<"Choose a folder, not a whole drive (for example D:\Somnium)."
+>>"Choisis un dossier, pas un disque entier (par exemple D:\Somnium)."
+<<"Background task: $($_.Exception.Message)"
+>>"Tâche de fond : $($_.Exception.Message)"
+<<'{0:0.0} GB'
+>>'{0:0.0} Go'
+<<'{0:0} MB'
+>>'{0:0} Mo'
+<<'Backups...'
+>>'Sauvegardes...'
+<<'Duplicate...'
+>>'Dupliquer...'
+<<'Rename...'
+>>'Renommer...'
+<<'Delete project'
+>>'Supprimer le projet'
+<<'Rename project'
+>>'Renommer le projet'
+<<"New name for '$($Row.Name)':"
+>>"Nouveau nom pour « $($Row.Name) » :"
+<<"Project renamed: $p"
+>>"Projet renommé : $p"
+<<'Duplicate project'
+>>'Dupliquer le projet'
+<<"Name of the copy of '$($Row.Name)':"
+>>"Nom de la copie de « $($Row.Name) » :"
+<<"$($Row.Name) copy"
+>>"$($Row.Name) copie"
+<<"Copying '$($Row.Name)'..."
+>>"Copie de « $($Row.Name) »..."
+<<"Copy created: $p"
+>>"Copie créée : $p"
+<<"Delete '$($Row.Name)' for good?`n`n$($Row.Path)`n`nThe whole folder goes to the Recycle Bin. If it is too big for the Recycle Bin, Windows asks before deleting it permanently."
+>>"Supprimer « $($Row.Name) » pour de bon ?`n`n$($Row.Path)`n`nTout le dossier part à la Corbeille. S'il est trop gros pour la Corbeille, Windows demande avant de l'effacer définitivement."
+<<"Deleting '$($Row.Name)'..."
+>>"Suppression de « $($Row.Name) »..."
+<<"'$($Row.Name)' deleted (Recycle Bin)."
+>>"« $($Row.Name) » supprimé (Corbeille)."
+<<"Backups of '$($script:BkRow.Name)', newest first."
+>>"Sauvegardes de « $($script:BkRow.Name) », de la plus récente à la plus ancienne."
+<<"No backup yet for '$($script:BkRow.Name)'. Use 'Create backup' in the project menu."
+>>"Aucune sauvegarde pour « $($script:BkRow.Name) ». Utilise « Créer une sauvegarde » dans le menu du projet."
+<<Content="Open backups folder"
+>>Content="Ouvrir le dossier des sauvegardes"
+<<Content="Close"
+>>Content="Fermer"
+<<Content="Delete" Padding
+>>Content="Supprimer" Padding
+<<Content="Restore"
+>>Content="Restaurer"
+<<$d.Title = "Backups"
+>>$d.Title = "Sauvegardes"
+<<"Restore '$($script:BkRow.Name)' from the backup of $($bk.When)?`n`nThe current Assets, Packages and ProjectSettings go to the Recycle Bin and are replaced by the ones in the backup. Unity must be closed."
+>>"Restaurer « $($script:BkRow.Name) » depuis la sauvegarde du $($bk.When) ?`n`nLes dossiers Assets, Packages et ProjectSettings actuels partent à la Corbeille et sont remplacés par ceux de la sauvegarde. Unity doit être fermé."
+<<'Restore backup'
+>>'Restaurer une sauvegarde'
+<<"'$($script:BkRow.Name)' restored from the backup of $($bk.When)."
+>>"« $($script:BkRow.Name) » restauré depuis la sauvegarde du $($bk.When)."
+<<"Backup restored."
+>>"Sauvegarde restaurée."
+<<"Send this backup to the Recycle Bin?`n`n$($bk.Name)"
+>>"Envoyer cette sauvegarde à la Corbeille ?`n`n$($bk.Name)"
+<<'Delete backup'
+>>'Supprimer une sauvegarde'
+<<'Calculating size...'
+>>'Calcul de la taille...'
+<<"Size: $(Format-Size $r.Total)   (Unity cache: $(Format-Size $r.Library))"
+>>"Taille : $(Format-Size $r.Total)   (cache Unity : $(Format-Size $r.Library))"
+<<"Delete the Library folder of '$($r.Name)'?`n`nIt is only a cache: Unity rebuilds it the next time the project opens (several minutes). Your scenes and assets are not touched. Unity must be closed."
+>>"Effacer le dossier Library de « $($r.Name) » ?`n`nCe n'est qu'un cache : Unity le recrée à la prochaine ouverture du projet (plusieurs minutes). Tes scènes et tes fichiers ne sont pas touchés. Unity doit être fermé."
+<<$msg, 'Clean Library',
+>>$msg, 'Vider le cache Unity',
+<<'Cleaning Library...'
+>>'Nettoyage du cache Unity...'
+<<"Library of '$($r.Name)' cleaned."
+>>"Cache Unity de « $($r.Name) » vidé."
+<<"What's new:`n$notes"
+>>"Nouveautés :`n$notes"
+<<'Choose the folder for SDKs and backups'
+>>'Choisis le dossier des SDK et des sauvegardes'
+<<"Move the SDKs and backups you already have to the new folder?`n`n$new`n`nYes: move them.`nNo: leave them where they are and start empty in the new folder.`n`nYour projects are not moved."
+>>"Déplacer les SDK et les sauvegardes que tu as déjà vers le nouveau dossier ?`n`n$new`n`nOui : les déplacer.`nNon : les laisser où ils sont et repartir de zéro dans le nouveau dossier.`n`nTes projets ne sont pas déplacés."
+<<$msg, 'Data folder',
+>>$msg, 'Dossier des données',
+<<'Changing the data folder...'
+>>'Changement du dossier des données...'
+<<"Data folder is now $Root"
+>>"Le dossier des données est maintenant $Root"
+<<'Automatic (Windows language)'
+>>'Automatique (langue de Windows)'
+<<'Applied the next time Somnium Companion starts.'
+>>'Appliqué au prochain démarrage de Somnium Companion.'
+<<'Restart Somnium Companion now to apply the language?', 'Language'
+>>'Redémarrer Somnium Companion maintenant pour appliquer la langue ?', 'Langue'

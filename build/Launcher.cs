@@ -3,12 +3,14 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -29,6 +31,26 @@ static class Program
             if (s == null) throw new Exception("Missing resource in the exe: " + name);
             using (MemoryStream ms = new MemoryStream()) { s.CopyTo(ms); return ms.ToArray(); }
         }
+    }
+
+    // Langue : cle "language" de config.json (en, fr, ou auto = langue de Windows).
+    static string PickLanguage()
+    {
+        string lang = "auto";
+        try
+        {
+            string dir = Environment.GetEnvironmentVariable("SOMNIUM_COMPANION_DATA");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SomniumCompanion");
+            string cfg = Path.Combine(dir, "config.json");
+            if (File.Exists(cfg))
+            {
+                Match m = Regex.Match(File.ReadAllText(cfg), "\"language\"\\s*:\\s*\"(\\w+)\"");
+                if (m.Success) lang = m.Groups[1].Value;
+            }
+        }
+        catch { }
+        if (lang != "en" && lang != "fr") lang = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr" ? "fr" : "en";
+        return lang;
     }
 
     [STAThread]
@@ -63,8 +85,9 @@ static class Program
 
         try
         {
+            string lang = PickLanguage();
             string script;
-            using (StreamReader sr = new StreamReader(new MemoryStream(ReadResource("SomniumCompanion.ps1")), Encoding.UTF8, true))
+            using (StreamReader sr = new StreamReader(new MemoryStream(ReadResource(lang == "fr" ? "SomniumCompanion.fr.ps1" : "SomniumCompanion.ps1")), Encoding.UTF8, true))
                 script = sr.ReadToEnd();
 
             InitialSessionState iss = InitialSessionState.CreateDefault();
@@ -76,6 +99,7 @@ static class Program
                 rs.Open();
                 rs.SessionStateProxy.SetVariable("SCExePath", Assembly.GetExecutingAssembly().Location);
                 rs.SessionStateProxy.SetVariable("SCIconBytes", ReadResource("SomniumCompanion.ico"));
+                rs.SessionStateProxy.SetVariable("SCLang", lang);
                 using (PowerShell ps = PowerShell.Create())
                 {
                     ps.Runspace = rs;

@@ -6,8 +6,11 @@ param([switch]$NoUI, [string]$Snapshot, [string]$Page)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml, System.Windows.Forms, Microsoft.VisualBasic, System.IO.Compression.FileSystem, System.IO.Compression
 
-$AppVersion = '1.2.0'
+$AppVersion = '1.3.0'
 $UpdateRepo = 'Nicrolixx/SomniumCompanion'
+# Langue affichee : le lanceur fournit $SCLang ('en' ou 'fr'). Le script lance seul est en anglais.
+$Lang       = if (Test-Path variable:SCLang) { [string]$SCLang } else { 'en' }
+$NameRegex  = '^[A-Za-z0-9][A-Za-z0-9 _\-]{0,48}$'
 # Lance par l'exe : le lanceur fournit $SCExePath (chemin de l'exe) et $SCIconBytes (icone).
 $ExePath    = if (Test-Path variable:SCExePath) { [string]$SCExePath } else { $null }
 $AppDir     = if ($ExePath) { Split-Path -Parent $ExePath } else { $PSScriptRoot }
@@ -59,6 +62,7 @@ function Get-Config {
     if (-not ($c.PSObject.Properties.Name -contains 'projects')) { $c | Add-Member projects @() }
     if (-not ($c.PSObject.Properties.Name -contains 'projectsDir')) { $c | Add-Member projectsDir (Join-Path $Root 'Projects') }
     $c.projects = @($c.projects | Where-Object { $_ })
+    if (-not ($c.PSObject.Properties.Name -contains 'language')) { $c | Add-Member language 'auto' }
     if (-not ($c.PSObject.Properties.Name -contains 'dataRoot')) { $c | Add-Member dataRoot $Root; Save-Config $c }
     $c
 }
@@ -273,7 +277,7 @@ function Get-RemoteAppInfo {
     $a = @($j.assets | Where-Object { $_.name -eq 'SomniumCompanion.exe' })[0]
     if (-not $a) { throw "Version $ver on GitHub does not contain SomniumCompanion.exe." }
     [pscustomobject]@{ Version = $ver; Url = [string]$a.browser_download_url; Size = [long]$a.size
-        Sha256 = ([string]$a.digest -replace '^sha256:', ''); Page = [string]$j.html_url }
+        Sha256 = ([string]$a.digest -replace '^sha256:', ''); Page = [string]$j.html_url; Notes = [string]$j.body }
 }
 
 function Test-AppIsNewer([string]$Remote) {
@@ -581,6 +585,120 @@ function Restore-ProjectUnityPackage([string]$ProjectPath, [string]$Id) {
     Set-ProjectUnityPackage $ProjectPath $Id ([string]$v.Value)
 }
 
+# ---------------------------------------------------------------- renommer, dupliquer, supprimer, restaurer
+
+function Set-ProductName([string]$ProjectPath, [string]$Name) {
+    $ps = Join-Path $ProjectPath 'ProjectSettings\ProjectSettings.asset'
+    if (Test-Path $ps) {
+        $t = [IO.File]::ReadAllText($ps)
+        $t = [regex]::Replace($t, '(?m)^(\s*productName:).*$', "`$1 $Name")
+        [IO.File]::WriteAllText($ps, $t, $Utf8NoBom)
+    }
+}
+
+function Rename-SomniumProject([string]$ProjectPath, [string]$NewName) {
+    $NewName = $NewName.Trim()
+    if ($NewName -notmatch $NameRegex) { throw "Invalid name. Use only unaccented letters, digits, spaces and dashes (50 characters max)." }
+    if (Test-UnityHasProjectOpen $ProjectPath) { throw "This project is open in Unity. Close Unity and try again." }
+    $dest = Join-Path (Split-Path $ProjectPath -Parent) $NewName
+    if (Test-Path -LiteralPath $dest) { throw "This folder already exists: $dest" }
+    Rename-Item -LiteralPath $ProjectPath -NewName $NewName
+    Set-ProductName $dest $NewName
+    $c = Get-Config
+    $found = $false
+    foreach ($p in $c.projects) { if ($p.path -eq $ProjectPath) { $p.name = $NewName; $p.path = $dest; $found = $true } }
+    if ($found) { Save-Config $c } else { Register-Project $NewName $dest }
+    $dest
+}
+
+# Copie un projet a cote de l'original, sans les dossiers que Unity recree tout seul.
+function Copy-SomniumProject([string]$ProjectPath, [string]$NewName) {
+    $NewName = $NewName.Trim()
+    if ($NewName -notmatch $NameRegex) { throw "Invalid name. Use only unaccented letters, digits, spaces and dashes (50 characters max)." }
+    $dest = Join-Path (Split-Path $ProjectPath -Parent) $NewName
+    if (Test-Path -LiteralPath $dest) { throw "This folder already exists: $dest" }
+    $ra = @("`"$ProjectPath`"", "`"$dest`"", '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1', '/XD')
+    foreach ($d in 'Library', 'Temp', 'Logs', 'obj', '_SdkBackup') { $ra += "`"$(Join-Path $ProjectPath $d)`"" }
+    Invoke-Robocopy $ra
+    Set-ProductName $dest $NewName
+    Register-Project $NewName $dest
+    $dest
+}
+
+# Envoie tout le dossier du projet a la Corbeille et le retire de la liste.
+function Remove-SomniumProject([string]$ProjectPath) {
+    if (Test-UnityHasProjectOpen $ProjectPath) { throw "This project is open in Unity. Close Unity and try again." }
+    Send-ToRecycleBin $ProjectPath
+    if (Test-Path -LiteralPath $ProjectPath) { throw "The project was not deleted." }
+    Unregister-Project $ProjectPath
+}
+
+function Format-Size([long]$Bytes) {
+    if ($Bytes -ge 1GB) { '{0:0.0} GB' -f ($Bytes / 1GB) } else { '{0:0} MB' -f ($Bytes / 1MB) }
+}
+
+# Sauvegardes (zip) d'un projet, de la plus recente a la plus ancienne.
+function Get-ProjectBackups([string]$ProjectPath) {
+    if (-not (Test-Path $BackupDir)) { return @() }
+    $rx = '^' + [regex]::Escape((Split-Path $ProjectPath -Leaf)) + '_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.zip$'
+    @(Get-ChildItem $BackupDir -File -Filter *.zip | Where-Object { $_.Name -match $rx } | Sort-Object LastWriteTime -Descending | ForEach-Object {
+        [pscustomobject]@{ Path = $_.FullName; Name = $_.Name; When = $_.LastWriteTime.ToString('yyyy-MM-dd  HH:mm'); Size = (Format-Size $_.Length) }
+    })
+}
+
+# Remet en place le contenu d'une sauvegarde. Ce qui est remplace part a la Corbeille ; Library n'est pas touche.
+function Restore-ProjectBackup([string]$ProjectPath, [string]$Zip) {
+    if (Test-UnityHasProjectOpen $ProjectPath) { throw "This project is open in Unity. Close Unity and try again." }
+    $tmp = Join-Path $ProjectPath '_restore_tmp'
+    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+    try {
+        [IO.Compression.ZipFile]::ExtractToDirectory($Zip, $tmp)
+        $top = @(Get-ChildItem -LiteralPath $tmp -Directory -Force)[0]
+        if (-not $top -or -not (Test-Path (Join-Path $top.FullName 'Assets'))) { throw "This zip is not a project backup." }
+        foreach ($it in (Get-ChildItem -LiteralPath $top.FullName -Force)) {
+            $dst = Join-Path $ProjectPath $it.Name
+            if (Test-Path -LiteralPath $dst) {
+                Send-ToRecycleBin $dst
+                if (Test-Path -LiteralPath $dst) { throw "Could not replace $dst" }
+            }
+            Move-Item -LiteralPath $it.FullName -Destination $dst
+        }
+    } finally {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+    }
+}
+
+# Efface le dossier Library (cache de Unity, recree a la prochaine ouverture).
+function Clear-ProjectLibrary([string]$ProjectPath) {
+    if (Test-UnityHasProjectOpen $ProjectPath) { throw "This project is open in Unity. Close Unity and try again." }
+    $lib = Join-Path $ProjectPath 'Library'
+    if (-not (Test-Path -LiteralPath $lib)) { return }
+    $p = Start-Process cmd.exe -ArgumentList '/c', "rd /s /q `"$lib`"" -PassThru -WindowStyle Hidden
+    $null = $p.Handle
+    while (-not $p.HasExited) { Invoke-UiPump; Start-Sleep -Milliseconds 40 }
+    if (Test-Path -LiteralPath $lib) { throw "Could not delete the Library folder. Close any program using it and try again." }
+}
+
+# Change le dossier des gros fichiers (SDK, sauvegardes). $Move = deplacer ce qui existe deja.
+function Set-DataRoot([string]$NewRoot, [bool]$Move) {
+    $NewRoot = $NewRoot.TrimEnd('\')
+    if ($NewRoot -notmatch '^[A-Za-z]:\\') { throw "Choose a folder, not a whole drive (for example D:\Somnium)." }
+    $oldRoot = $Root.TrimEnd('\')
+    if ($NewRoot -eq $oldRoot) { return }
+    New-Item -ItemType Directory -Force $NewRoot | Out-Null
+    if ($Move) {
+        foreach ($d in 'SDK', 'Backups') {
+            $src = Join-Path $oldRoot $d
+            if (Test-Path $src) { Invoke-Robocopy @("`"$src`"", "`"$(Join-Path $NewRoot $d)`"", '/E', '/MOVE', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1') }
+        }
+    }
+    $c = Get-Config
+    $c.dataRoot = $NewRoot
+    if ([string]$c.projectsDir -eq (Join-Path $oldRoot 'Projects') -and -not (Test-Path (Join-Path $oldRoot 'Projects'))) { $c.projectsDir = Join-Path $NewRoot 'Projects' }
+    Save-Config $c
+    $script:Root = $NewRoot; $script:SdkDir = Join-Path $NewRoot 'SDK'; $script:BackupDir = Join-Path $NewRoot 'Backups'
+}
+
 function Format-Ago([datetime]$d) {
     $s = (Get-Date) - $d
     if ($s.TotalMinutes -lt 2) { "just now" }
@@ -766,7 +884,10 @@ $MainXaml = @'
 
     <Border Grid.Column="0" Background="#1E1E1E">
       <DockPanel Margin="8,10,8,10">
-        <Button x:Name="NavLogs" DockPanel.Dock="Bottom" Style="{StaticResource Nav}" Margin="0">
+        <Button x:Name="NavSettings" DockPanel.Dock="Bottom" Style="{StaticResource Nav}" Margin="0">
+          <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="Settings"/></StackPanel>
+        </Button>
+        <Button x:Name="NavLogs" DockPanel.Dock="Bottom" Style="{StaticResource Nav}" Margin="0,0,0,6">
           <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8A5;" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="Logs"/></StackPanel>
         </Button>
         <StackPanel>
@@ -853,6 +974,8 @@ $MainXaml = @'
           <Border BorderBrush="#606060" BorderThickness="1" CornerRadius="3" Padding="10,5"><TextBlock x:Name="TxtMgUnity"/></Border>
         </StackPanel>
         <TextBlock DockPanel.Dock="Left" Text="Location:" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <Button x:Name="BtnMgClean" DockPanel.Dock="Right" Content="Clean Library" Padding="10,4" Margin="0,0,16,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+        <TextBlock x:Name="TxtMgSize" DockPanel.Dock="Right" Foreground="#A8A8A8" VerticalAlignment="Center" Margin="14,0,10,0"/>
         <Border Background="#1E1E1E" CornerRadius="3" Padding="10,5" HorizontalAlignment="Left"><TextBlock x:Name="TxtMgPath" FontFamily="Consolas" TextTrimming="CharacterEllipsis"/></Border>
       </DockPanel>
       <DockPanel Grid.Row="2" Margin="0,0,0,10">
@@ -962,10 +1085,47 @@ $MainXaml = @'
           <TextBlock Text="Somnium Companion" FontSize="15" FontWeight="Bold" Margin="0,0,0,8"/>
           <TextBlock x:Name="TxtApp" Foreground="#D0D0D0" TextWrapping="Wrap" Margin="0,0,0,6"/>
           <TextBlock x:Name="TxtAppUpdate" Foreground="#A8A8A8" TextWrapping="Wrap" Margin="0,0,0,14"/>
+          <TextBlock x:Name="TxtAppNotes" Foreground="#C8C8C8" FontSize="12" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="130" Margin="0,-6,0,14" Visibility="Collapsed"/>
           <StackPanel Orientation="Horizontal">
             <Button x:Name="BtnAppUpdate" Content="Update" Style="{StaticResource Accent}" Visibility="Collapsed" Margin="0,0,8,0"/>
             <Button x:Name="BtnAppCheck" Content="Check for updates"/>
           </StackPanel>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+
+    <!-- page Reglages -->
+    <StackPanel x:Name="PageSettings" Grid.Column="1" Margin="14,10,14,8" Visibility="Collapsed">
+      <TextBlock Text="Settings" FontSize="26" FontWeight="Bold" Margin="0,0,0,14"/>
+      <Border Background="#232323" BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="18,16" Margin="0,0,0,12">
+        <StackPanel>
+          <TextBlock Text="Data folder" FontSize="15" FontWeight="Bold" Margin="0,0,0,8"/>
+          <TextBlock Text="Downloaded SDKs and project backups are stored here. Pick a drive with free space." Foreground="#A8A8A8" TextWrapping="Wrap" Margin="0,0,0,10"/>
+          <DockPanel>
+            <Button x:Name="BtnDataChange" DockPanel.Dock="Right" Content="Change folder..." Margin="8,0,0,0"/>
+            <Button x:Name="BtnDataOpen" DockPanel.Dock="Right" Content="Open" Margin="8,0,0,0"/>
+            <Border Background="#1E1E1E" CornerRadius="3" Padding="10,6"><TextBlock x:Name="TxtDataRoot" FontFamily="Consolas" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></Border>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+      <Border Background="#232323" BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="18,16" Margin="0,0,0,12">
+        <StackPanel>
+          <TextBlock Text="Language" FontSize="15" FontWeight="Bold" Margin="0,0,0,10"/>
+          <StackPanel Orientation="Horizontal">
+            <ComboBox x:Name="CmbLang" Width="240" Padding="8,5"/>
+            <TextBlock x:Name="TxtLangNote" Foreground="#A8A8A8" VerticalAlignment="Center" Margin="12,0,0,0"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+      <Border Background="#232323" BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="18,16">
+        <StackPanel>
+          <TextBlock Text="Links" FontSize="15" FontWeight="Bold" Margin="0,0,0,10"/>
+          <WrapPanel>
+            <Button x:Name="BtnLinkDocs" Content="Somnium SDK documentation" Margin="0,0,8,6"/>
+            <Button x:Name="BtnLinkSite" Content="Somnium Space website" Margin="0,0,8,6"/>
+            <Button x:Name="BtnLinkDiscord" Content="Somnium Space Discord" Margin="0,0,8,6"/>
+            <Button x:Name="BtnLinkGitHub" Content="Somnium Companion on GitHub" Margin="0,0,8,6"/>
+          </WrapPanel>
         </StackPanel>
       </Border>
     </StackPanel>
@@ -1009,10 +1169,37 @@ $ui = @{}
 foreach ($n in 'NavProjects', 'NavSdk', 'NavLogs', 'NavSdkDot', 'PageProjects', 'PageSdk', 'PageLogs', 'LogBox',
     'PageNew', 'PnlCards', 'TxtNewName', 'IcoNewName', 'TxtNewDir', 'BtnNewBrowse', 'TxtNewFinal', 'PnlNewSdk', 'CmbNewSdk', 'TxtNewMsg', 'BtnNewCreate', 'BtnNewCancel', 'PageManage', 'BtnBack', 'BtnMgOpen', 'TxtMgName', 'TxtMgUnity', 'TxtMgPath', 'BtnMgRefresh', 'TxtPkgSearch', 'TxtPkgHint', 'PkgList', 'TxtMgStatus', 'BtnRefresh', 'BtnNew', 'BtnAdd', 'TxtSearch', 'TxtSearchHint', 'List', 'TxtEmpty', 'TxtStatus',
     'TxtSdk', 'TxtUpdate', 'BtnGetSdk', 'BtnCheck', 'BtnImport', 'TxtUnity', 'TxtUnityList', 'BtnInstallUnity',
-    'TxtApp', 'TxtAppUpdate', 'BtnAppUpdate', 'BtnAppCheck') {
+    'TxtApp', 'TxtAppUpdate', 'BtnAppUpdate', 'BtnAppCheck', 'TxtAppNotes', 'TxtMgSize', 'BtnMgClean',
+    'NavSettings', 'PageSettings', 'TxtDataRoot', 'BtnDataChange', 'BtnDataOpen', 'CmbLang', 'TxtLangNote',
+    'BtnLinkDocs', 'BtnLinkSite', 'BtnLinkDiscord', 'BtnLinkGitHub') {
     $ui[$n] = $win.FindName($n)
 }
 $script:AllRows = @()
+
+# ---- taches de fond : le travail tourne a part, la fenetre ne se fige pas. $OnDone recoit (resultat, erreur).
+$script:BgJobs = New-Object System.Collections.ArrayList
+$script:BgTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:BgTimer.Interval = [TimeSpan]::FromMilliseconds(150)
+$script:BgTimer.Add_Tick({
+    foreach ($j in @($script:BgJobs)) {
+        if (-not $j.Handle.IsCompleted) { continue }
+        [void]$script:BgJobs.Remove($j)
+        $res = $null; $err = $null
+        try { $res = $j.Ps.EndInvoke($j.Handle) } catch { $err = $_.Exception.Message }
+        if (-not $err -and $j.Ps.Streams.Error.Count) { $err = [string]$j.Ps.Streams.Error[0] }
+        $j.Ps.Dispose()
+        try { & $j.OnDone $res $err } catch { Write-Log "Background task: $($_.Exception.Message)" }
+    }
+    if (-not $script:BgJobs.Count) { $script:BgTimer.Stop() }
+})
+
+function Start-Background([string]$Work, [object[]]$WorkArgs, [scriptblock]$OnDone) {
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($Work)
+    foreach ($a in $WorkArgs) { [void]$ps.AddArgument($a) }
+    [void]$script:BgJobs.Add(@{ Ps = $ps; Handle = $ps.BeginInvoke(); OnDone = $OnDone })
+    $script:BgTimer.Start()
+}
 
 function Write-Log([string]$Text) {
     if ($Text) { $ui.LogBox.AppendText("[$(Get-Date -Format 'HH:mm:ss')] $Text`r`n"); $ui.LogBox.ScrollToEnd() }
@@ -1022,7 +1209,7 @@ function Set-Status([string]$Text) { $ui.TxtStatus.Text = $Text; $ui.TxtMgStatus
 
 function Show-Page([string]$Name) {
     $ui.PageManage.Visibility = 'Collapsed'; $ui.PageNew.Visibility = 'Collapsed'
-    foreach ($p in 'Projects', 'Sdk', 'Logs') {
+    foreach ($p in 'Projects', 'Sdk', 'Logs', 'Settings') {
         $on = ($p -eq $Name)
         $ui["Page$p"].Visibility = if ($on) { 'Visible' } else { 'Collapsed' }
         $ui["Nav$p"].Background = if ($on) { '#2A2A2A' } else { 'Transparent' }
@@ -1044,6 +1231,7 @@ function Update-List {
 
 function Refresh-All {
     $script:AllRows = @(Get-ProjectRows)
+    $ui.TxtDataRoot.Text = $Root
     Update-List
 
     $sdks = @(Get-SdkVersions)
@@ -1169,7 +1357,7 @@ function Show-NewPage {
     $ui.TxtNewDir.Text = $dir
     $ui.TxtNewName.Text = $name
     Test-NewForm
-    foreach ($p in 'Projects', 'Sdk', 'Logs', 'Manage') { $ui["Page$p"].Visibility = 'Collapsed' }
+    foreach ($p in 'Projects', 'Sdk', 'Logs', 'Manage', 'Settings') { $ui["Page$p"].Visibility = 'Collapsed' }
     $ui.PageNew.Visibility = 'Visible'
     $ui.TxtNewName.Focus() | Out-Null; $ui.TxtNewName.SelectAll()
 }
@@ -1246,6 +1434,160 @@ function Invoke-BackupProject($Row) {
     if ([System.Windows.MessageBox]::Show($win, $msg, 'Backup', 'YesNo', 'Information') -eq 'Yes') { Start-Process explorer.exe "/select,`"$zip`"" }
 }
 
+# Petite fenetre qui demande un texte. Renvoie $null si annule.
+function Show-InputDialog([string]$Title, [string]$Label, [string]$Default) {
+    $x = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="460" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="#282828" Foreground="#F0F0F0" FontFamily="Segoe UI" FontSize="13">
+  <StackPanel Margin="16">
+    <TextBlock x:Name="Lbl" Margin="0,0,0,8" TextWrapping="Wrap"/>
+    <TextBox x:Name="Txt"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+      <Button x:Name="Ok" Style="{StaticResource Accent}" Content="OK" IsDefault="True" MinWidth="90" Margin="0,0,8,0"/>
+      <Button x:Name="No" Content="Cancel" IsCancel="True" MinWidth="90"/>
+    </StackPanel>
+  </StackPanel>
+</Window>
+'@
+    $d = Build-Window $x
+    $d.Owner = $win; $d.Title = $Title
+    $d.FindName('Lbl').Text = $Label
+    $t = $d.FindName('Txt'); $t.Text = $Default
+    $d.FindName('Ok').Add_Click({ param($s, $e) [System.Windows.Window]::GetWindow($s).DialogResult = $true })
+    $t.Focus() | Out-Null; $t.SelectAll()
+    if ($d.ShowDialog()) { $t.Text.Trim() } else { $null }
+}
+
+function Invoke-RenameProject($Row) {
+    $n = Show-InputDialog 'Rename project' "New name for '$($Row.Name)':" $Row.Name
+    if (-not $n -or $n -eq $Row.Name) { return }
+    $p = Rename-SomniumProject $Row.Path $n
+    Refresh-All
+    Set-Status "Project renamed: $p"
+}
+
+function Invoke-DuplicateProject($Row) {
+    $n = Show-InputDialog 'Duplicate project' "Name of the copy of '$($Row.Name)':" "$($Row.Name) copy"
+    if (-not $n) { return }
+    Set-Status "Copying '$($Row.Name)'..."
+    $p = Copy-SomniumProject $Row.Path $n
+    Refresh-All
+    Set-Status "Copy created: $p"
+}
+
+function Invoke-DeleteProject($Row) {
+    $msg = "Delete '$($Row.Name)' for good?`n`n$($Row.Path)`n`nThe whole folder goes to the Recycle Bin. If it is too big for the Recycle Bin, Windows asks before deleting it permanently."
+    if ([System.Windows.MessageBox]::Show($win, $msg, 'Delete project', 'YesNo', 'Warning') -ne 'Yes') { return }
+    Set-Status "Deleting '$($Row.Name)'..."
+    Remove-SomniumProject $Row.Path
+    Refresh-All
+    Set-Status "'$($Row.Name)' deleted (Recycle Bin)."
+}
+
+# Fenetre des sauvegardes d'un projet : restaurer ou supprimer.
+function Update-BackupsDialog {
+    $list = @(Get-ProjectBackups $script:BkRow.Path)
+    $script:BkDialog.FindName('Lst').ItemsSource = $list
+    $script:BkDialog.FindName('Lbl').Text = if ($list.Count) { "Backups of '$($script:BkRow.Name)', newest first." } else { "No backup yet for '$($script:BkRow.Name)'. Use 'Create backup' in the project menu." }
+}
+
+function Show-BackupsDialog($Row) {
+    $x = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="640" Height="420" MinWidth="480" MinHeight="260" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="#282828" Foreground="#F0F0F0" FontFamily="Segoe UI" FontSize="13">
+  <DockPanel Margin="16">
+    <TextBlock x:Name="Lbl" DockPanel.Dock="Top" Margin="0,0,0,10" TextWrapping="Wrap"/>
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+      <Button x:Name="BtnFolder" Content="Open backups folder" Margin="0,0,8,0"/>
+      <Button x:Name="BtnClose" Content="Close" IsCancel="True" MinWidth="90"/>
+    </StackPanel>
+    <ListBox x:Name="Lst" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Tag="delete" Content="Delete" Padding="10,4" Margin="8,0,4,0"/>
+            <Button DockPanel.Dock="Right" Tag="restore" Style="{StaticResource Accent}" Content="Restore" Padding="10,4"/>
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Size}" Foreground="#A8A8A8" VerticalAlignment="Center" Margin="0,0,16,0"/>
+            <TextBlock Text="{Binding When}" FontWeight="Bold" Foreground="#F0F0F0" VerticalAlignment="Center"/>
+          </DockPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </DockPanel>
+</Window>
+'@
+    $d = Build-Window $x
+    $d.Owner = $win; $d.Title = "Backups"
+    $script:BkDialog = $d; $script:BkRow = $Row
+    Update-BackupsDialog
+    $d.FindName('BtnFolder').Add_Click({ try { New-Item -ItemType Directory -Force $BackupDir | Out-Null; Start-Process explorer.exe "`"$BackupDir`"" } catch { Show-Error $script:BkDialog $_ } })
+    $d.FindName('Lst').AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
+        param($sender, $e)
+        try {
+            $btn = $e.OriginalSource
+            if ($btn -isnot [System.Windows.Controls.Button] -or -not $btn.Tag) { return }
+            $bk = $btn.DataContext
+            if (-not $bk) { return }
+            if ([string]$btn.Tag -eq 'restore') {
+                $msg = "Restore '$($script:BkRow.Name)' from the backup of $($bk.When)?`n`nThe current Assets, Packages and ProjectSettings go to the Recycle Bin and are replaced by the ones in the backup. Unity must be closed."
+                if ([System.Windows.MessageBox]::Show($script:BkDialog, $msg, 'Restore backup', 'YesNo', 'Warning') -ne 'Yes') { return }
+                $script:BkDialog.Cursor = 'Wait'
+                Restore-ProjectBackup $script:BkRow.Path $bk.Path
+                $script:BkDialog.Cursor = $null
+                Refresh-All
+                Set-Status "'$($script:BkRow.Name)' restored from the backup of $($bk.When)."
+                [System.Windows.MessageBox]::Show($script:BkDialog, "Backup restored.", 'Restore backup') | Out-Null
+            } elseif ([string]$btn.Tag -eq 'delete') {
+                if ([System.Windows.MessageBox]::Show($script:BkDialog, "Send this backup to the Recycle Bin?`n`n$($bk.Name)", 'Delete backup', 'YesNo', 'Question') -ne 'Yes') { return }
+                Send-ToRecycleBin $bk.Path
+                Update-BackupsDialog
+            }
+        } catch { $script:BkDialog.Cursor = $null; Show-Error $script:BkDialog $_ }
+    })
+    $d.ShowDialog() | Out-Null
+}
+
+# ---- taille du projet (calculee en tache de fond) et nettoyage du cache Unity
+$SizeWork = @'
+param($p)
+function S($d) {
+    $t = [long]0
+    if ([IO.Directory]::Exists($d)) {
+        try { foreach ($f in [IO.Directory]::EnumerateFiles($d, '*', 'AllDirectories')) { try { $t += (New-Object IO.FileInfo($f)).Length } catch {} } } catch {}
+    }
+    $t
+}
+@{ Path = $p; Total = (S $p); Library = (S (Join-Path $p 'Library')) }
+'@
+
+function Update-ManageSize {
+    $ui.BtnMgClean.Visibility = 'Collapsed'
+    $ui.TxtMgSize.Text = 'Calculating size...'
+    Start-Background $SizeWork @($script:ManageRow.Path) {
+        param($res, $err)
+        if (-not $script:ManageRow) { return }
+        if ($err -or -not $res) { $ui.TxtMgSize.Text = ''; return }
+        $r = $res[0]
+        if ($r.Path -ne $script:ManageRow.Path) { return }
+        $ui.TxtMgSize.Text = "Size: $(Format-Size $r.Total)   (Unity cache: $(Format-Size $r.Library))"
+        $ui.BtnMgClean.Visibility = if ($r.Library -gt 0) { 'Visible' } else { 'Collapsed' }
+    }
+}
+
+$ui.BtnMgClean.Add_Click({
+    try {
+        $r = $script:ManageRow
+        $msg = "Delete the Library folder of '$($r.Name)'?`n`nIt is only a cache: Unity rebuilds it the next time the project opens (several minutes). Your scenes and assets are not touched. Unity must be closed."
+        if ([System.Windows.MessageBox]::Show($win, $msg, 'Clean Library', 'YesNo', 'Question') -ne 'Yes') { return }
+        Set-Status 'Cleaning Library...'
+        Clear-ProjectLibrary $r.Path
+        Set-Status "Library of '$($r.Name)' cleaned."
+        Update-ManageSize
+    } catch { Set-Status ''; Show-Error $win $_ }
+})
+
 function Show-MoreMenu($Button, $Row) {
     $script:MenuRow = $Row
     $itemStyle = $win.Resources[[System.Windows.Controls.MenuItem]]
@@ -1255,10 +1597,18 @@ function Show-MoreMenu($Button, $Row) {
     $i1.Add_Click({ try { Start-Process explorer.exe "`"$($script:MenuRow.Path)`"" } catch { Show-Error $win $_ } })
     $i2 = New-Object System.Windows.Controls.MenuItem; $i2.Style = $itemStyle; $i2.Header = 'Create backup'; $i2.IsEnabled = [bool]$Row.Exists
     $i2.Add_Click({ try { Invoke-BackupProject $script:MenuRow } catch { Set-Status ''; Show-Error $win $_ } })
-    $i3 = New-Object System.Windows.Controls.MenuItem; $i3.Style = $itemStyle; $i3.Header = 'Remove project'
-    $i3.Background = '#D13B3B'; $i3.Foreground = 'White'; $i3.FontWeight = 'Bold'
+    $i3 = New-Object System.Windows.Controls.MenuItem; $i3.Style = $itemStyle; $i3.Header = 'Remove from list'
+    $i4 = New-Object System.Windows.Controls.MenuItem; $i4.Style = $itemStyle; $i4.Header = 'Backups...'; $i4.IsEnabled = [bool]$Row.Exists
+    $i4.Add_Click({ try { Show-BackupsDialog $script:MenuRow } catch { Show-Error $win $_ } })
+    $i5 = New-Object System.Windows.Controls.MenuItem; $i5.Style = $itemStyle; $i5.Header = 'Duplicate...'; $i5.IsEnabled = [bool]$Row.Exists
+    $i5.Add_Click({ try { Invoke-DuplicateProject $script:MenuRow } catch { Set-Status ''; Show-Error $win $_ } })
+    $i6 = New-Object System.Windows.Controls.MenuItem; $i6.Style = $itemStyle; $i6.Header = 'Rename...'; $i6.IsEnabled = [bool]$Row.Exists
+    $i6.Add_Click({ try { Invoke-RenameProject $script:MenuRow } catch { Show-Error $win $_ } })
+    $i7 = New-Object System.Windows.Controls.MenuItem; $i7.Style = $itemStyle; $i7.Header = 'Delete project'; $i7.IsEnabled = [bool]$Row.Exists
+    $i7.Background = '#D13B3B'; $i7.Foreground = 'White'; $i7.FontWeight = 'Bold'
+    $i7.Add_Click({ try { Invoke-DeleteProject $script:MenuRow } catch { Set-Status ''; Show-Error $win $_ } })
     $i3.Add_Click({ try { Invoke-RemoveProject $script:MenuRow } catch { Show-Error $win $_ } })
-    foreach ($i in $i1, $i2, $i3) { $m.Items.Add($i) | Out-Null }
+    foreach ($i in $i1, $i2, $i4, $i5, $i6, $i3, $i7) { $m.Items.Add($i) | Out-Null }
     $m.PlacementTarget = $Button; $m.Placement = 'Bottom'; $m.IsOpen = $true
     $script:LastMenu = $m
 }
@@ -1281,8 +1631,9 @@ function Show-Manage($Row) {
     $script:ManageRow = $Row
     $ui.TxtPkgSearch.Text = ''
     Update-Manage
-    $ui.PageProjects.Visibility = 'Collapsed'; $ui.PageSdk.Visibility = 'Collapsed'; $ui.PageLogs.Visibility = 'Collapsed'; $ui.PageNew.Visibility = 'Collapsed'
+    $ui.PageProjects.Visibility = 'Collapsed'; $ui.PageSdk.Visibility = 'Collapsed'; $ui.PageLogs.Visibility = 'Collapsed'; $ui.PageNew.Visibility = 'Collapsed'; $ui.PageSettings.Visibility = 'Collapsed'
     $ui.PageManage.Visibility = 'Visible'
+    Update-ManageSize
 }
 
 $ui.BtnBack.Add_Click({ try { Show-Page 'Projects'; Refresh-All } catch { Show-Error $win $_ } })
@@ -1371,10 +1722,11 @@ $ui.BtnAdd.Add_Click({
 
 # ---- SDK
 
-function Check-SdkUpdate([bool]$Manual) {
+# $Pre : resultat deja obtenu par la tache de fond (sinon on interroge le serveur ici).
+function Check-SdkUpdate([bool]$Manual, $Pre) {
     try {
         if ($Manual) { $ui.TxtUpdate.Foreground = '#A8A8A8'; $ui.TxtUpdate.Text = 'Checking...'; Invoke-UiPump }
-        $info = Get-RemoteSdkInfo
+        $info = if ($Pre) { if ($Pre.SdkErr) { throw $Pre.SdkErr }; $Pre.Sdk } else { Get-RemoteSdkInfo }
         if (Test-SdkIsNewer $info.Version @(Get-SdkVersions)) {
             $ui.TxtUpdate.Text = "New SDK $($info.Version) available ($($info.SizeMB) MB, published $($info.Modified.ToString('yyyy-MM-dd')))."
             $ui.TxtUpdate.Foreground = '#F2B866'
@@ -1432,15 +1784,19 @@ $ui.BtnInstallUnity.Add_Click({
 
 $ui.TxtApp.Text = "Installed version: $AppVersion" + $(if ($ExePath) { "   (folder $AppDir)" } else { '   (running from the script)' })
 
-function Check-AppUpdate([bool]$Manual) {
+function Check-AppUpdate([bool]$Manual, $Pre) {
     try {
         if ($Manual) { $ui.TxtAppUpdate.Foreground = '#A8A8A8'; $ui.TxtAppUpdate.Text = 'Checking...'; Invoke-UiPump }
-        $script:AppInfo = Get-RemoteAppInfo
+        $ui.TxtAppNotes.Visibility = 'Collapsed'
+        $script:AppInfo = if ($Pre) { if ($Pre.AppErr) { throw $Pre.AppErr }; $Pre.App } else { Get-RemoteAppInfo }
         if (Test-AppIsNewer $script:AppInfo.Version) {
             $ui.TxtAppUpdate.Text = "New Somnium Companion version $($script:AppInfo.Version) available."
             $ui.TxtAppUpdate.Foreground = '#F2B866'
             $ui.BtnAppUpdate.Content = "Install version $($script:AppInfo.Version)"
             $ui.BtnAppUpdate.Visibility = 'Visible'
+            $notes = ([string]$script:AppInfo.Notes).Replace('**', '').Replace("`r", '').Trim()
+            if ($notes.Length -gt 600) { $notes = $notes.Substring(0, 600) + '...' }
+            if ($notes) { $ui.TxtAppNotes.Text = "What's new:`n$notes"; $ui.TxtAppNotes.Visibility = 'Visible' }
             Set-Status "New Somnium Companion version $($script:AppInfo.Version): go to the SDK tab to install it."
         } else {
             $ui.TxtAppUpdate.Text = "Up to date: the latest published version is $($script:AppInfo.Version)."
@@ -1473,13 +1829,77 @@ $ui.BtnAppUpdate.Add_Click({
 
 Show-Page 'Projects'
 Refresh-All
+# ---- page Settings
+
+$ui.NavSettings.Add_Click({ Show-Page 'Settings' })
+$ui.BtnDataOpen.Add_Click({ try { New-Item -ItemType Directory -Force $Root | Out-Null; Start-Process explorer.exe "`"$Root`"" } catch { Show-Error $win $_ } })
+$ui.BtnDataChange.Add_Click({
+    try {
+        $fb = New-Object System.Windows.Forms.FolderBrowserDialog
+        $fb.Description = 'Choose the folder for SDKs and backups'
+        if (Test-Path -LiteralPath $Root) { $fb.SelectedPath = $Root }
+        if ($fb.ShowDialog() -ne 'OK') { return }
+        $new = $fb.SelectedPath.TrimEnd('\')
+        if ($new -eq $Root.TrimEnd('\')) { return }
+        $move = $false
+        if ((Test-Path $SdkDir) -or (Test-Path $BackupDir)) {
+            $msg = "Move the SDKs and backups you already have to the new folder?`n`n$new`n`nYes: move them.`nNo: leave them where they are and start empty in the new folder.`n`nYour projects are not moved."
+            $a = [System.Windows.MessageBox]::Show($win, $msg, 'Data folder', 'YesNoCancel', 'Question')
+            if ($a -eq 'Cancel') { return }
+            $move = ($a -eq 'Yes')
+        }
+        Set-Status 'Changing the data folder...'
+        Set-DataRoot $new $move
+        Refresh-All
+        Set-Status "Data folder is now $Root"
+    } catch { Set-Status ''; Show-Error $win $_ }
+})
+
+$LangCodes = 'auto', 'en', 'fr'
+$ui.CmbLang.ItemsSource = @('Automatic (Windows language)', 'English', 'Français')
+$ui.CmbLang.SelectedIndex = [math]::Max(0, [array]::IndexOf($LangCodes, [string](Get-Config).language))
+$ui.CmbLang.Add_SelectionChanged({
+    try {
+        $code = $LangCodes[$ui.CmbLang.SelectedIndex]
+        $c = Get-Config
+        if ([string]$c.language -eq $code) { return }
+        $c.language = $code; Save-Config $c
+        $ui.TxtLangNote.Text = 'Applied the next time Somnium Companion starts.'
+        if ($ExePath -and [System.Windows.MessageBox]::Show($win, 'Restart Somnium Companion now to apply the language?', 'Language', 'YesNo', 'Question') -eq 'Yes') {
+            Start-Process -FilePath $ExePath -ArgumentList '--restart'
+            $win.Close()
+        }
+    } catch { Show-Error $win $_ }
+})
+
+$ui.BtnLinkDocs.Add_Click({ try { Start-Process 'https://somniumspace.com/en/documentation/somnium-sdk/start-creating' } catch { Show-Error $win $_ } })
+$ui.BtnLinkSite.Add_Click({ try { Start-Process 'https://somniumspace.com/' } catch { Show-Error $win $_ } })
+$ui.BtnLinkDiscord.Add_Click({ try { Start-Process 'https://discord.com/invite/somniumspace' } catch { Show-Error $win $_ } })
+$ui.BtnLinkGitHub.Add_Click({ try { Start-Process "https://github.com/$UpdateRepo" } catch { Show-Error $win $_ } })
+
+# Verification des mises a jour (SDK et outil) en tache de fond : la fenetre reste utilisable.
+$UpdateWork = 'param($SdkUrl, $UpdateRepo)' + "`n" +
+    "function Get-RemoteSdkInfo {${function:Get-RemoteSdkInfo}}`nfunction Get-RemoteAppInfo {${function:Get-RemoteAppInfo}}`n" +
+    '$r = @{}; try { $r.Sdk = Get-RemoteSdkInfo } catch { $r.SdkErr = $_.Exception.Message }; try { $r.App = Get-RemoteAppInfo } catch { $r.AppErr = $_.Exception.Message }; $r'
+
+function Start-UpdateCheck {
+    Start-Background $UpdateWork @($SdkUrl, $UpdateRepo) {
+        param($res, $err)
+        $pre = if ($res -and $res.Count) { $res[0] } else { @{ SdkErr = [string]$err; AppErr = [string]$err } }
+        Check-SdkUpdate $false $pre
+        Check-AppUpdate $false $pre
+    }
+}
+
 Write-Log "Somnium Companion $AppVersion started."
 
 # Verification automatique a l'ouverture, une fois la fenetre affichee.
-$win.Add_ContentRendered({ Check-SdkUpdate $false; Check-AppUpdate $false })
+$win.Add_ContentRendered({ Start-UpdateCheck })
 
 if ($Snapshot) {
     $win.Add_ContentRendered({
+        $t0 = Get-Date
+        while ($script:BgJobs.Count -and ((Get-Date) - $t0).TotalSeconds -lt 25) { Invoke-UiPump; Start-Sleep -Milliseconds 50 }
         if ($Page -eq 'Manage') { Show-Manage (@($script:AllRows)[0]) } elseif ($Page -eq 'New') { Show-NewPage } elseif ($Page) { Show-Page $Page }
         $win.Dispatcher.Invoke([Action] {}, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
         $root = $win.Content

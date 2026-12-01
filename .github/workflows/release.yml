@@ -1,0 +1,34 @@
+# Builds and publishes a release when a version tag (v1.2.3) is pushed.
+# The tag must match $AppVersion in SomniumCompanion.ps1. Release text comes from RELEASE_NOTES.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        shell: powershell
+        run: |
+          $out = powershell -NoProfile -ExecutionPolicy Bypass -File build\build.ps1 -KeepIcon
+          $out
+          if ($LASTEXITCODE -ne 0) { throw "Build failed." }
+          $tag = $env:GITHUB_REF_NAME
+          if (-not ($out -contains "version $($tag.TrimStart('v'))")) { throw "Tag $tag does not match `$AppVersion in SomniumCompanion.ps1." }
+
+      - name: Publish
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release create $tag dist\SomniumCompanionSetup.exe dist\SomniumCompanion.exe --title "Somnium Companion $($tag.TrimStart('v'))" --notes-file RELEASE_NOTES.md
+          if ($LASTEXITCODE -ne 0) { throw "Release failed." }
