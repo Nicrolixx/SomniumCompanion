@@ -6,7 +6,7 @@ param([switch]$NoUI, [string]$Snapshot, [string]$Page)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml, System.Windows.Forms, Microsoft.VisualBasic, System.IO.Compression.FileSystem, System.IO.Compression
 
-$AppVersion = '1.4.0'
+$AppVersion = '1.4.1'
 $UpdateRepo = 'Nicrolixx/SomniumCompanion'
 # Langue affichee : le lanceur fournit $SCLang ('en' ou 'fr'). Le script lance seul est en anglais.
 $Lang       = if (Test-Path variable:SCLang) { [string]$SCLang } else { 'en' }
@@ -785,8 +785,26 @@ function Get-AvatarExporterVersion([string]$ProjectPath) {
     try { [string]([IO.File]::ReadAllText($pj) | ConvertFrom-Json).version } catch { '?' }
 }
 
+# Pourquoi l'exporteur ne doit pas aller dans ce projet ($null si tout va bien).
+# Il est ecrit pour Unity 2022.3 : dans un projet Somnium (Unity 6) il ne compile pas et bloque l'ouverture.
+function Get-ExporterBlockReason([string]$ProjectPath) {
+    if (-not (Test-UnityProject $ProjectPath)) { return "This folder is not a Unity project (Assets or ProjectSettings is missing)." }
+    if ((Test-Path -LiteralPath (Join-Path $ProjectPath 'Assets\SomniumSpace')) -or (Test-Path -LiteralPath (Join-Path $ProjectPath $MarkerName))) {
+        return "This is a Somnium project. The Avatar Exporter goes in the project the avatar comes from, for example your VRChat project."
+    }
+    $uv = (Get-UnityVersionInfo $ProjectPath).Version
+    if ($uv -notlike '2022.3.*') { return "The Avatar Exporter needs a Unity 2022.3 project. This project uses Unity $uv." }
+    $null
+}
+
+function Remove-AvatarExporter([string]$ProjectPath) {
+    if (Test-UnityHasProjectOpen $ProjectPath) { throw "This project is open in Unity. Close Unity and try again." }
+    Send-ToRecycleBin (Join-Path $ProjectPath $ExporterDir)
+}
+
 function Install-AvatarExporter([string]$ProjectPath, [scriptblock]$OnProgress) {
-    if (-not (Test-UnityProject $ProjectPath)) { throw "This folder is not a Unity project (Assets or ProjectSettings is missing)." }
+    $why = Get-ExporterBlockReason $ProjectPath
+    if ($why) { throw $why }
     $f = Join-Path ([IO.Path]::GetTempPath()) ('sc_dl_' + [guid]::NewGuid().ToString('N') + '.unitypackage')
     try {
         Save-Url $ExporterUrl $f $OnProgress
@@ -1254,6 +1272,7 @@ $MainXaml = @'
             <TextBlock x:Name="TxtAvVrc" Foreground="#A8A8A8" TextWrapping="Wrap" Margin="0,0,0,12"/>
             <StackPanel Orientation="Horizontal">
               <Button x:Name="BtnAvExporter" Style="{StaticResource Accent}" Content="Install Avatar Exporter" Margin="0,0,8,0"/>
+              <Button x:Name="BtnAvExpRemove" Content="Remove Avatar Exporter" Margin="0,0,8,0" Visibility="Collapsed"/>
               <Button x:Name="BtnAvVrcOpen" Content="Open in Unity"/>
             </StackPanel>
           </StackPanel>
@@ -1359,7 +1378,7 @@ foreach ($n in 'NavProjects', 'NavSdk', 'NavLogs', 'NavSdkDot', 'PageProjects', 
     'TxtApp', 'TxtAppUpdate', 'BtnAppUpdate', 'BtnAppCheck', 'TxtAppNotes', 'TxtMgSize', 'BtnMgClean',
     'NavSettings', 'PageSettings', 'TxtDataRoot', 'BtnDataChange', 'BtnDataOpen', 'CmbLang', 'TxtLangNote',
     'BtnLinkDocs', 'BtnLinkSite', 'BtnLinkDiscord', 'BtnLinkGitHub',
-    'NavAvatar', 'PageAvatar', 'CmbAvVrc', 'BtnAvVrcBrowse', 'TxtAvVrc', 'BtnAvExporter', 'BtnAvVrcOpen',
+    'NavAvatar', 'PageAvatar', 'CmbAvVrc', 'BtnAvVrcBrowse', 'TxtAvVrc', 'BtnAvExporter', 'BtnAvExpRemove', 'BtnAvVrcOpen',
     'CmbAvSom', 'TxtAvSom', 'BtnAvPoiyomi', 'BtnAvPoiRemove', 'BtnAvSomOpen', 'TxtAvStatus') {
     $ui[$n] = $win.FindName($n)
 }
@@ -2027,12 +2046,18 @@ function Set-AvStatus([string]$Text) { $ui.TxtAvStatus.Text = $Text; Write-Log $
 function Update-AvatarPage {
     $vp = [string]$ui.CmbAvVrc.SelectedItem
     $ui.BtnAvExporter.IsEnabled = [bool]$vp; $ui.BtnAvVrcOpen.IsEnabled = [bool]$vp
+    $ui.BtnAvExpRemove.Visibility = 'Collapsed'
     if (-not $vp) {
         $ui.TxtAvVrc.Foreground = '#A8A8A8'
         $ui.TxtAvVrc.Text = "No project found. Click 'Other folder...' and choose the Unity project that contains your avatar."
     } else {
         $v = Get-AvatarExporterVersion $vp
-        if ($v) {
+        $why = Get-ExporterBlockReason $vp
+        if ($v) { $ui.BtnAvExpRemove.Visibility = 'Visible' }
+        if ($why) {
+            $ui.TxtAvVrc.Foreground = '#F2B866'; $ui.TxtAvVrc.Text = $why
+            $ui.BtnAvExporter.IsEnabled = $false
+        } elseif ($v) {
             $ui.TxtAvVrc.Foreground = '#6FCF97'; $ui.TxtAvVrc.Text = "Avatar Exporter $v is installed in this project."
             $ui.BtnAvExporter.Content = 'Reinstall Avatar Exporter'
         } else {
@@ -2111,6 +2136,17 @@ $ui.BtnAvExporter.Add_Click({
         Update-AvatarPage
         Set-AvStatus "Avatar Exporter $v installed. Open the project, then use the menu Tools > Somnium > Export Avatar."
     } catch { Update-AvatarPage; Set-AvStatus ''; Show-Error $win $_ }
+})
+
+$ui.BtnAvExpRemove.Add_Click({
+    try {
+        $p = [string]$ui.CmbAvVrc.SelectedItem
+        if (-not $p) { return }
+        if ([System.Windows.MessageBox]::Show($win, "Remove the Avatar Exporter from this project?`n`n$p`n`nIts folder goes to the Recycle Bin.", 'Remove Avatar Exporter', 'YesNo', 'Question') -ne 'Yes') { return }
+        Remove-AvatarExporter $p
+        Update-AvatarPage
+        Set-AvStatus 'Avatar Exporter removed from the project.'
+    } catch { Update-AvatarPage; Show-Error $win $_ }
 })
 
 $ui.BtnAvPoiyomi.Add_Click({

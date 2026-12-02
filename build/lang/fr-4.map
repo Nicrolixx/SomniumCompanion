@@ -1,0 +1,10 @@
+<<"This is a Somnium project. The Avatar Exporter goes in the project the avatar comes from, for example your VRChat project."
+>>"C'est un projet Somnium. Avatar Exporter va dans le projet d'où vient l'avatar, par exemple ton projet VRChat."
+<<"The Avatar Exporter needs a Unity 2022.3 project. This project uses Unity $uv."
+>>"Avatar Exporter a besoin d'un projet Unity 2022.3. Ce projet utilise Unity $uv."
+<<Content="Remove Avatar Exporter"
+>>Content="Retirer Avatar Exporter"
+<<"Remove the Avatar Exporter from this project?`n`n$p`n`nIts folder goes to the Recycle Bin.", 'Remove Avatar Exporter'
+>>"Retirer Avatar Exporter de ce projet ?`n`n$p`n`nSon dossier part à la Corbeille.", 'Retirer Avatar Exporter'
+<<'Avatar Exporter removed from the project.'
+>>'Avatar Exporter retiré du projet.'
