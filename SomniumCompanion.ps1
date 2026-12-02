@@ -6,7 +6,7 @@ param([switch]$NoUI, [string]$Snapshot, [string]$Page)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml, System.Windows.Forms, Microsoft.VisualBasic, System.IO.Compression.FileSystem, System.IO.Compression
 
-$AppVersion = '1.3.0'
+$AppVersion = '1.4.0'
 $UpdateRepo = 'Nicrolixx/SomniumCompanion'
 # Langue affichee : le lanceur fournit $SCLang ('en' ou 'fr'). Le script lance seul est en anglais.
 $Lang       = if (Test-Path variable:SCLang) { [string]$SCLang } else { 'en' }
@@ -699,6 +699,147 @@ function Set-DataRoot([string]$NewRoot, [bool]$Move) {
     $script:Root = $NewRoot; $script:SdkDir = Join-Path $NewRoot 'SDK'; $script:BackupDir = Join-Path $NewRoot 'Backups'
 }
 
+# ---------------------------------------------------------------- avatars : paquets officiels a poser dans les projets
+
+# Exporteur officiel de Somnium (a mettre dans le projet d'origine de l'avatar, par exemple un projet VRChat).
+$ExporterUrl = 'https://imprt.somnium.space/SDK/Current/SomniumAvatarExporter.unitypackage'
+$ExporterDir = 'Packages\com.somniumspace.avatar-exporter'
+# Poiyomi pour URP (a mettre dans le projet Somnium) : fichier Poi.Toon.URP.<version>.unitypackage des versions GitHub.
+$PoiyomiRepo = 'poiyomi/PoiyomiToonShader'
+$PoiyomiDir  = 'Assets\_PoiyomiShaders'
+
+function Test-UnityProject([string]$Path) {
+    [bool]($Path -and (Test-Path -LiteralPath (Join-Path $Path 'Assets')) -and (Test-Path -LiteralPath (Join-Path $Path 'ProjectSettings')))
+}
+
+# Projets connus du VRChat Creator Companion (s'il est installe).
+function Get-VccProjects {
+    $f = Join-Path $env:LOCALAPPDATA 'VRChatCreatorCompanion\settings.json'
+    if (-not (Test-Path $f)) { return @() }
+    try { @(([IO.File]::ReadAllText($f) | ConvertFrom-Json).userProjects | Where-Object { Test-UnityProject ([string]$_) } | ForEach-Object { [string]$_ }) } catch { @() }
+}
+
+function Save-Url([string]$Url, [string]$File, [scriptblock]$OnProgress) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $r = [Net.HttpWebRequest]::Create($Url)
+    $r.UserAgent = 'SomniumCompanion'; $r.Timeout = 15000; $r.ReadWriteTimeout = 30000
+    $resp = $r.GetResponse()
+    try {
+        $total = $resp.ContentLength
+        $in = $resp.GetResponseStream()
+        $out = [IO.File]::Create($File)
+        try {
+            $buf = New-Object byte[] 262144
+            $done = [long]0; $last = -1
+            while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+                $out.Write($buf, 0, $n); $done += $n
+                $pct = if ($total -gt 0) { [int](100 * $done / $total) } else { 0 }
+                if ($pct -ne $last) { $last = $pct; if ($OnProgress) { & $OnProgress $pct } }
+                Invoke-UiPump
+            }
+        } finally { $out.Close() }
+    } finally { $resp.Close() }
+    if ($total -gt 0 -and (Get-Item -LiteralPath $File).Length -ne $total) { throw "Incomplete download. Try again." }
+}
+
+# Pose le contenu d'un .unitypackage dans un projet, comme « Import » dans Unity, mais sans ouvrir Unity.
+# Un .unitypackage est une archive tar.gz : un dossier par fichier, avec asset, asset.meta et pathname.
+function Install-UnityPackage([string]$PackageFile, [string]$ProjectPath) {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('sc_pkg_' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force $tmp | Out-Null
+    try {
+        $p = Start-Process tar.exe -ArgumentList '-xzf', "`"$PackageFile`"", '-C', "`"$tmp`"" -PassThru -WindowStyle Hidden
+        $null = $p.Handle
+        while (-not $p.HasExited) { Invoke-UiPump; Start-Sleep -Milliseconds 40 }
+        if ($p.ExitCode -ne 0) { throw "Could not unpack the package (tar code $($p.ExitCode))." }
+        $n = 0
+        foreach ($d in (Get-ChildItem -LiteralPath $tmp -Directory)) {
+            $pn = Join-Path $d.FullName 'pathname'
+            if (-not (Test-Path -LiteralPath $pn)) { continue }
+            $rel = ([IO.File]::ReadAllLines($pn))[0].Trim().Replace('/', '\')
+            if ($rel -notmatch '^(Assets|Packages)\\' -or $rel.Contains('..') -or $rel.Contains(':')) { throw "Unexpected path in the package: $rel" }
+            $dst = Join-Path $ProjectPath $rel
+            $asset = Join-Path $d.FullName 'asset'
+            if (Test-Path -LiteralPath $asset -PathType Leaf) {
+                New-Item -ItemType Directory -Force (Split-Path $dst -Parent) | Out-Null
+                Copy-Item -LiteralPath $asset -Destination $dst -Force
+            } else {
+                New-Item -ItemType Directory -Force $dst | Out-Null
+            }
+            $meta = Join-Path $d.FullName 'asset.meta'
+            if (Test-Path -LiteralPath $meta) { Copy-Item -LiteralPath $meta -Destination "$dst.meta" -Force }
+            $n++
+            if ($n % 50 -eq 0) { Invoke-UiPump }
+        }
+        if (-not $n) { throw "The package is empty." }
+        $n
+    } finally {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+    }
+}
+
+# Version de l'exporteur installe dans un projet, ou $null.
+function Get-AvatarExporterVersion([string]$ProjectPath) {
+    $pj = Join-Path $ProjectPath "$ExporterDir\package.json"
+    if (-not (Test-Path -LiteralPath $pj)) { return $null }
+    try { [string]([IO.File]::ReadAllText($pj) | ConvertFrom-Json).version } catch { '?' }
+}
+
+function Install-AvatarExporter([string]$ProjectPath, [scriptblock]$OnProgress) {
+    if (-not (Test-UnityProject $ProjectPath)) { throw "This folder is not a Unity project (Assets or ProjectSettings is missing)." }
+    $f = Join-Path ([IO.Path]::GetTempPath()) ('sc_dl_' + [guid]::NewGuid().ToString('N') + '.unitypackage')
+    try {
+        Save-Url $ExporterUrl $f $OnProgress
+        Install-UnityPackage $f $ProjectPath | Out-Null
+    } finally { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+    Get-AvatarExporterVersion $ProjectPath
+}
+
+# Derniere version de Poiyomi pour URP publiee sur GitHub.
+function Get-PoiyomiUrpInfo {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $r = [Net.HttpWebRequest]::Create("https://api.github.com/repos/$PoiyomiRepo/releases/latest")
+    $r.UserAgent = 'SomniumCompanion'; $r.Accept = 'application/vnd.github+json'; $r.Timeout = 8000; $r.ReadWriteTimeout = 8000
+    $resp = $r.GetResponse()
+    try {
+        $sr = New-Object IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8)
+        $j = $sr.ReadToEnd() | ConvertFrom-Json
+    } finally { $resp.Close() }
+    $a = @($j.assets | Where-Object { $_.name -match '^Poi\.Toon\.URP\..*\.unitypackage$' })[0]
+    if (-not $a) { throw "The latest Poiyomi release has no URP package." }
+    [pscustomobject]@{ Version = ([string]$j.tag_name).TrimStart('v'); Url = [string]$a.browser_download_url; SizeMB = [math]::Round($a.size / 1MB) }
+}
+
+# Version de Poiyomi pour URP installee dans un projet ('?' si posee autrement que par cet outil), ou $null.
+function Get-PoiyomiUrpVersion([string]$ProjectPath) {
+    $d = Join-Path $ProjectPath $PoiyomiDir
+    if (-not (Test-Path -LiteralPath $d)) { return $null }
+    if (-not (Get-ChildItem -LiteralPath $d -Recurse -File -Filter 'Poiyomi Toon URP.shader' | Select-Object -First 1)) { return $null }
+    $v = Join-Path $d '.sc-version'
+    if (Test-Path -LiteralPath $v) { [IO.File]::ReadAllText($v).Trim() } else { '?' }
+}
+
+function Install-PoiyomiUrp([string]$ProjectPath, [scriptblock]$OnProgress) {
+    if (-not (Test-UnityProject $ProjectPath)) { throw "This folder is not a Unity project (Assets or ProjectSettings is missing)." }
+    $info = Get-PoiyomiUrpInfo
+    if (-not $info.Url.StartsWith("https://github.com/$PoiyomiRepo/")) { throw "Unexpected download address: $($info.Url)" }
+    $f = Join-Path ([IO.Path]::GetTempPath()) ('sc_dl_' + [guid]::NewGuid().ToString('N') + '.unitypackage')
+    try {
+        Save-Url $info.Url $f $OnProgress
+        if ($OnProgress) { & $OnProgress 100 }
+        Install-UnityPackage $f $ProjectPath | Out-Null
+    } finally { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+    [IO.File]::WriteAllText((Join-Path $ProjectPath "$PoiyomiDir\.sc-version"), $info.Version, $Utf8NoBom)
+    $info.Version
+}
+
+function Remove-PoiyomiUrp([string]$ProjectPath) {
+    if (Test-UnityHasProjectOpen $ProjectPath) { throw "This project is open in Unity. Close Unity and try again." }
+    $d = Join-Path $ProjectPath $PoiyomiDir
+    Send-ToRecycleBin $d
+    Send-ToRecycleBin "$d.meta"
+}
+
 function Format-Ago([datetime]$d) {
     $s = (Get-Date) - $d
     if ($s.TotalMinutes -lt 2) { "just now" }
@@ -897,6 +1038,9 @@ $MainXaml = @'
           <Button x:Name="NavSdk" Style="{StaticResource Nav}">
             <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7B8;" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="SDK"/><TextBlock x:Name="NavSdkDot" Text="  ●" Foreground="#F2B866" Visibility="Collapsed"/></StackPanel>
           </Button>
+          <Button x:Name="NavAvatar" Style="{StaticResource Nav}">
+            <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE77B;" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="Avatar"/></StackPanel>
+          </Button>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -1094,6 +1238,49 @@ $MainXaml = @'
       </Border>
     </StackPanel>
 
+    <!-- page Avatar -->
+    <ScrollViewer x:Name="PageAvatar" Grid.Column="1" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+      <StackPanel Margin="14,10,14,8">
+        <TextBlock Text="Avatar" FontSize="26" FontWeight="Bold" Margin="0,0,0,6"/>
+        <TextBlock Text="Bring an avatar from a VRChat project (or any Unity 2022.3 project) into Somnium Space with the official Somnium tools. The original project is only read." Foreground="#A8A8A8" TextWrapping="Wrap" Margin="0,0,0,14"/>
+        <Border Background="#232323" BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="18,16" Margin="0,0,0,12">
+          <StackPanel>
+            <TextBlock Text="Step 1 - Export the avatar from its own project" FontSize="15" FontWeight="Bold" Margin="0,0,0,8"/>
+            <TextBlock Text="Install the Somnium Avatar Exporter in the project that contains the avatar. Then open that project and use the menu Tools &gt; Somnium &gt; Export Avatar." Foreground="#D0D0D0" TextWrapping="Wrap" Margin="0,0,0,10"/>
+            <DockPanel Margin="0,0,0,8">
+              <Button x:Name="BtnAvVrcBrowse" DockPanel.Dock="Right" Content="Other folder..." Margin="8,0,0,0"/>
+              <ComboBox x:Name="CmbAvVrc" Padding="8,5"/>
+            </DockPanel>
+            <TextBlock x:Name="TxtAvVrc" Foreground="#A8A8A8" TextWrapping="Wrap" Margin="0,0,0,12"/>
+            <StackPanel Orientation="Horizontal">
+              <Button x:Name="BtnAvExporter" Style="{StaticResource Accent}" Content="Install Avatar Exporter" Margin="0,0,8,0"/>
+              <Button x:Name="BtnAvVrcOpen" Content="Open in Unity"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Background="#232323" BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="18,16" Margin="0,0,0,12">
+          <StackPanel>
+            <TextBlock Text="Step 2 - Convert it in your Somnium project" FontSize="15" FontWeight="Bold" Margin="0,0,0,8"/>
+            <TextBlock Text="To keep the Poiyomi look, the Somnium project needs Poiyomi Toon for URP (skip this if the avatar does not use Poiyomi). Then open the project and use the menu Somnium SDK &gt; Avatar Converter." Foreground="#D0D0D0" TextWrapping="Wrap" Margin="0,0,0,10"/>
+            <ComboBox x:Name="CmbAvSom" Padding="8,5" Margin="0,0,0,8"/>
+            <TextBlock x:Name="TxtAvSom" Foreground="#A8A8A8" TextWrapping="Wrap" Margin="0,0,0,12"/>
+            <StackPanel Orientation="Horizontal">
+              <Button x:Name="BtnAvPoiyomi" Style="{StaticResource Accent}" Content="Install Poiyomi Toon for URP" Margin="0,0,8,0"/>
+              <Button x:Name="BtnAvPoiRemove" Content="Remove Poiyomi" Margin="0,0,8,0" Visibility="Collapsed"/>
+              <Button x:Name="BtnAvSomOpen" Content="Open in Unity"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Background="#232323" BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="18,16">
+          <StackPanel>
+            <TextBlock Text="Good to know" FontSize="15" FontWeight="Bold" Margin="0,0,0,8"/>
+            <TextBlock Text="VRChat tools (VRCFury, Avatar Optimizer, NDMF, PhysBones...) do not work in Somnium: unknown components are removed when the avatar is uploaded. Toggles and gestures are set up again in the Somnium avatar configuration. For hair and cloth movement, Somnium supports Dynamic Bone and Magica Cloth." Foreground="#A8A8A8" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+        <TextBlock x:Name="TxtAvStatus" Foreground="#A8A8A8" Margin="0,10,0,0" TextWrapping="Wrap"/>
+      </StackPanel>
+    </ScrollViewer>
+
     <!-- page Reglages -->
     <StackPanel x:Name="PageSettings" Grid.Column="1" Margin="14,10,14,8" Visibility="Collapsed">
       <TextBlock Text="Settings" FontSize="26" FontWeight="Bold" Margin="0,0,0,14"/>
@@ -1171,7 +1358,9 @@ foreach ($n in 'NavProjects', 'NavSdk', 'NavLogs', 'NavSdkDot', 'PageProjects', 
     'TxtSdk', 'TxtUpdate', 'BtnGetSdk', 'BtnCheck', 'BtnImport', 'TxtUnity', 'TxtUnityList', 'BtnInstallUnity',
     'TxtApp', 'TxtAppUpdate', 'BtnAppUpdate', 'BtnAppCheck', 'TxtAppNotes', 'TxtMgSize', 'BtnMgClean',
     'NavSettings', 'PageSettings', 'TxtDataRoot', 'BtnDataChange', 'BtnDataOpen', 'CmbLang', 'TxtLangNote',
-    'BtnLinkDocs', 'BtnLinkSite', 'BtnLinkDiscord', 'BtnLinkGitHub') {
+    'BtnLinkDocs', 'BtnLinkSite', 'BtnLinkDiscord', 'BtnLinkGitHub',
+    'NavAvatar', 'PageAvatar', 'CmbAvVrc', 'BtnAvVrcBrowse', 'TxtAvVrc', 'BtnAvExporter', 'BtnAvVrcOpen',
+    'CmbAvSom', 'TxtAvSom', 'BtnAvPoiyomi', 'BtnAvPoiRemove', 'BtnAvSomOpen', 'TxtAvStatus') {
     $ui[$n] = $win.FindName($n)
 }
 $script:AllRows = @()
@@ -1209,7 +1398,7 @@ function Set-Status([string]$Text) { $ui.TxtStatus.Text = $Text; $ui.TxtMgStatus
 
 function Show-Page([string]$Name) {
     $ui.PageManage.Visibility = 'Collapsed'; $ui.PageNew.Visibility = 'Collapsed'
-    foreach ($p in 'Projects', 'Sdk', 'Logs', 'Settings') {
+    foreach ($p in 'Projects', 'Sdk', 'Logs', 'Settings', 'Avatar') {
         $on = ($p -eq $Name)
         $ui["Page$p"].Visibility = if ($on) { 'Visible' } else { 'Collapsed' }
         $ui["Nav$p"].Background = if ($on) { '#2A2A2A' } else { 'Transparent' }
@@ -1357,7 +1546,7 @@ function Show-NewPage {
     $ui.TxtNewDir.Text = $dir
     $ui.TxtNewName.Text = $name
     Test-NewForm
-    foreach ($p in 'Projects', 'Sdk', 'Logs', 'Manage', 'Settings') { $ui["Page$p"].Visibility = 'Collapsed' }
+    foreach ($p in 'Projects', 'Sdk', 'Logs', 'Manage', 'Settings', 'Avatar') { $ui["Page$p"].Visibility = 'Collapsed' }
     $ui.PageNew.Visibility = 'Visible'
     $ui.TxtNewName.Focus() | Out-Null; $ui.TxtNewName.SelectAll()
 }
@@ -1631,7 +1820,7 @@ function Show-Manage($Row) {
     $script:ManageRow = $Row
     $ui.TxtPkgSearch.Text = ''
     Update-Manage
-    $ui.PageProjects.Visibility = 'Collapsed'; $ui.PageSdk.Visibility = 'Collapsed'; $ui.PageLogs.Visibility = 'Collapsed'; $ui.PageNew.Visibility = 'Collapsed'; $ui.PageSettings.Visibility = 'Collapsed'
+    $ui.PageProjects.Visibility = 'Collapsed'; $ui.PageSdk.Visibility = 'Collapsed'; $ui.PageLogs.Visibility = 'Collapsed'; $ui.PageNew.Visibility = 'Collapsed'; $ui.PageSettings.Visibility = 'Collapsed'; $ui.PageAvatar.Visibility = 'Collapsed'
     $ui.PageManage.Visibility = 'Visible'
     Update-ManageSize
 }
@@ -1829,6 +2018,125 @@ $ui.BtnAppUpdate.Add_Click({
 
 Show-Page 'Projects'
 Refresh-All
+# ---- page Avatar
+
+$script:AvExtra = @()
+
+function Set-AvStatus([string]$Text) { $ui.TxtAvStatus.Text = $Text; Write-Log $Text; Invoke-UiPump }
+
+function Update-AvatarPage {
+    $vp = [string]$ui.CmbAvVrc.SelectedItem
+    $ui.BtnAvExporter.IsEnabled = [bool]$vp; $ui.BtnAvVrcOpen.IsEnabled = [bool]$vp
+    if (-not $vp) {
+        $ui.TxtAvVrc.Foreground = '#A8A8A8'
+        $ui.TxtAvVrc.Text = "No project found. Click 'Other folder...' and choose the Unity project that contains your avatar."
+    } else {
+        $v = Get-AvatarExporterVersion $vp
+        if ($v) {
+            $ui.TxtAvVrc.Foreground = '#6FCF97'; $ui.TxtAvVrc.Text = "Avatar Exporter $v is installed in this project."
+            $ui.BtnAvExporter.Content = 'Reinstall Avatar Exporter'
+        } else {
+            $ui.TxtAvVrc.Foreground = '#F2B866'; $ui.TxtAvVrc.Text = 'Avatar Exporter is not installed in this project.'
+            $ui.BtnAvExporter.Content = 'Install Avatar Exporter'
+        }
+    }
+    $sp = [string]$ui.CmbAvSom.SelectedItem
+    $ui.BtnAvPoiyomi.IsEnabled = [bool]$sp; $ui.BtnAvSomOpen.IsEnabled = [bool]$sp
+    $ui.BtnAvPoiRemove.Visibility = 'Collapsed'
+    if (-not $sp) {
+        $ui.TxtAvSom.Foreground = '#A8A8A8'
+        $ui.TxtAvSom.Text = 'No Somnium project yet. Create one in the Projects tab first.'
+    } else {
+        $v = Get-PoiyomiUrpVersion $sp
+        if ($v) {
+            $ui.TxtAvSom.Foreground = '#6FCF97'
+            $ui.TxtAvSom.Text = if ($v -eq '?') { 'Poiyomi Toon for URP is installed in this project.' } else { "Poiyomi Toon for URP $v is installed in this project." }
+            $ui.BtnAvPoiyomi.Content = 'Reinstall Poiyomi Toon for URP'
+            $ui.BtnAvPoiRemove.Visibility = 'Visible'
+        } else {
+            $ui.TxtAvSom.Foreground = '#F2B866'; $ui.TxtAvSom.Text = 'Poiyomi Toon for URP is not installed in this project.'
+            $ui.BtnAvPoiyomi.Content = 'Install Poiyomi Toon for URP'
+        }
+    }
+}
+
+function Show-AvatarPage {
+    $script:AvFilling = $true
+    try {
+        $cur = [string]$ui.CmbAvVrc.SelectedItem
+        $list = @(@(Get-VccProjects) + @($script:AvExtra) | Where-Object { $_ } | Select-Object -Unique)
+        $ui.CmbAvVrc.ItemsSource = $list
+        $ui.CmbAvVrc.SelectedIndex = if ($list.Count) { [math]::Max(0, [array]::IndexOf($list, $cur)) } else { -1 }
+        $cur = [string]$ui.CmbAvSom.SelectedItem
+        $som = @($script:AllRows | Where-Object { $_.Exists } | ForEach-Object { [string]$_.Path })
+        $ui.CmbAvSom.ItemsSource = $som
+        $ui.CmbAvSom.SelectedIndex = if ($som.Count) { [math]::Max(0, [array]::IndexOf($som, $cur)) } else { -1 }
+    } finally { $script:AvFilling = $false }
+    Update-AvatarPage
+    Show-Page 'Avatar'
+}
+
+function Invoke-AvOpen([string]$Path) {
+    if (-not $Path) { return }
+    $missing = Open-InUnity $Path
+    if ($missing) { Ask-InstallUnity $win $missing } else { Set-AvStatus "Unity is starting with $Path" }
+}
+
+$ui.NavAvatar.Add_Click({ try { Show-AvatarPage } catch { Show-Error $win $_ } })
+$ui.CmbAvVrc.Add_SelectionChanged({ try { if (-not $script:AvFilling) { Update-AvatarPage } } catch {} })
+$ui.CmbAvSom.Add_SelectionChanged({ try { if (-not $script:AvFilling) { Update-AvatarPage } } catch {} })
+$ui.BtnAvVrcOpen.Add_Click({ try { Invoke-AvOpen ([string]$ui.CmbAvVrc.SelectedItem) } catch { Show-Error $win $_ } })
+$ui.BtnAvSomOpen.Add_Click({ try { Invoke-AvOpen ([string]$ui.CmbAvSom.SelectedItem) } catch { Show-Error $win $_ } })
+
+$ui.BtnAvVrcBrowse.Add_Click({
+    try {
+        $fb = New-Object System.Windows.Forms.FolderBrowserDialog
+        $fb.Description = 'Choose the Unity project that contains your avatar (the folder that contains Assets)'
+        if ($fb.ShowDialog() -ne 'OK') { return }
+        $p = $fb.SelectedPath
+        if (-not (Test-UnityProject $p)) { throw "This folder is not a Unity project (Assets or ProjectSettings is missing)." }
+        $script:AvExtra = @($script:AvExtra) + $p
+        Show-AvatarPage
+        $ui.CmbAvVrc.SelectedItem = $p
+    } catch { Show-Error $win $_ }
+})
+
+$ui.BtnAvExporter.Add_Click({
+    try {
+        $p = [string]$ui.CmbAvVrc.SelectedItem
+        if (-not $p) { return }
+        $ui.BtnAvExporter.IsEnabled = $false
+        Set-AvStatus 'Downloading the Avatar Exporter from Somnium...'
+        $v = Install-AvatarExporter $p $null
+        Update-AvatarPage
+        Set-AvStatus "Avatar Exporter $v installed. Open the project, then use the menu Tools > Somnium > Export Avatar."
+    } catch { Update-AvatarPage; Set-AvStatus ''; Show-Error $win $_ }
+})
+
+$ui.BtnAvPoiyomi.Add_Click({
+    try {
+        $p = [string]$ui.CmbAvSom.SelectedItem
+        if (-not $p) { return }
+        $ui.BtnAvPoiyomi.IsEnabled = $false
+        Set-AvStatus 'Looking for the latest Poiyomi Toon for URP...'
+        $v = Install-PoiyomiUrp $p { param($pct) $ui.TxtAvStatus.Text = if ($pct -lt 100) { "Downloading Poiyomi Toon for URP: $pct%" } else { 'Installing Poiyomi Toon for URP in the project...' } }
+        Update-AvatarPage
+        Set-AvStatus "Poiyomi Toon for URP $v installed. Open the project, then use the menu Somnium SDK > Avatar Converter and choose Poiyomi Toon in the Materials tab."
+    } catch { Update-AvatarPage; Set-AvStatus ''; Show-Error $win $_ }
+})
+
+$ui.BtnAvPoiRemove.Add_Click({
+    try {
+        $p = [string]$ui.CmbAvSom.SelectedItem
+        if (-not $p) { return }
+        $msg = "Remove Poiyomi Toon for URP from this project?`n`n$p`n`nThe folder goes to the Recycle Bin. Materials that use Poiyomi will turn pink."
+        if ([System.Windows.MessageBox]::Show($win, $msg, 'Remove Poiyomi', 'YesNo', 'Question') -ne 'Yes') { return }
+        Remove-PoiyomiUrp $p
+        Update-AvatarPage
+        Set-AvStatus 'Poiyomi Toon for URP removed from the project.'
+    } catch { Update-AvatarPage; Show-Error $win $_ }
+})
+
 # ---- page Settings
 
 $ui.NavSettings.Add_Click({ Show-Page 'Settings' })
@@ -1900,7 +2208,7 @@ if ($Snapshot) {
     $win.Add_ContentRendered({
         $t0 = Get-Date
         while ($script:BgJobs.Count -and ((Get-Date) - $t0).TotalSeconds -lt 25) { Invoke-UiPump; Start-Sleep -Milliseconds 50 }
-        if ($Page -eq 'Manage') { Show-Manage (@($script:AllRows)[0]) } elseif ($Page -eq 'New') { Show-NewPage } elseif ($Page) { Show-Page $Page }
+        if ($Page -eq 'Manage') { Show-Manage (@($script:AllRows)[0]) } elseif ($Page -eq 'New') { Show-NewPage } elseif ($Page -eq 'Avatar') { Show-AvatarPage } elseif ($Page) { Show-Page $Page }
         $win.Dispatcher.Invoke([Action] {}, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
         $root = $win.Content
         $bmp = New-Object System.Windows.Media.Imaging.RenderTargetBitmap([int]$root.ActualWidth, [int]$root.ActualHeight, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)

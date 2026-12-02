@@ -24,6 +24,7 @@ No administrator rights needed. For a version without installation, take `Somniu
 - Backs up a project as a zip, and restores or deletes its backups.
 - Updates the SDK of an existing project while keeping a copy of the old one.
 - Shows the size of a project and can clean its Unity cache (`Library`).
+- Avatar page: installs the official Somnium Avatar Exporter in a VRChat project and Poiyomi Toon for URP in a Somnium project, to convert an avatar.
 - Updates itself: SDK tab, "Somnium Companion" card.
 - English and French interface (Settings page; follows the Windows language by default).
 

@@ -1,0 +1,76 @@
+<<"Could not unpack the package (tar code $($p.ExitCode))."
+>>"Impossible de déballer le paquet (tar code $($p.ExitCode))."
+<<"Unexpected path in the package: $rel"
+>>"Chemin inattendu dans le paquet : $rel"
+<<"The package is empty."
+>>"Le paquet est vide."
+<<"The latest Poiyomi release has no URP package."
+>>"La dernière version de Poiyomi n'a pas de paquet URP."
+<<Text="Bring an avatar from a VRChat project (or any Unity 2022.3 project) into Somnium Space with the official Somnium tools. The original project is only read."
+>>Text="Amène un avatar d'un projet VRChat (ou de tout projet Unity 2022.3) dans Somnium Space avec les outils officiels de Somnium. Le projet d'origine est seulement lu."
+<<Text="Step 1 - Export the avatar from its own project"
+>>Text="Étape 1 - Exporter l'avatar depuis son projet"
+<<Text="Install the Somnium Avatar Exporter in the project that contains the avatar. Then open that project and use the menu Tools &gt; Somnium &gt; Export Avatar."
+>>Text="Installe le Somnium Avatar Exporter dans le projet qui contient l'avatar. Ouvre ensuite ce projet et utilise le menu Tools &gt; Somnium &gt; Export Avatar."
+<<Content="Other folder..."
+>>Content="Autre dossier..."
+<<Content="Install Avatar Exporter"
+>>Content="Installer Avatar Exporter"
+<<Content="Open in Unity"
+>>Content="Ouvrir dans Unity"
+<<Text="Step 2 - Convert it in your Somnium project"
+>>Text="Étape 2 - Le convertir dans ton projet Somnium"
+<<Text="To keep the Poiyomi look, the Somnium project needs Poiyomi Toon for URP (skip this if the avatar does not use Poiyomi). Then open the project and use the menu Somnium SDK &gt; Avatar Converter."
+>>Text="Pour garder l'aspect Poiyomi, le projet Somnium a besoin de Poiyomi Toon pour URP (inutile si l'avatar n'utilise pas Poiyomi). Ouvre ensuite le projet et utilise le menu Somnium SDK &gt; Avatar Converter."
+<<Content="Install Poiyomi Toon for URP"
+>>Content="Installer Poiyomi Toon pour URP"
+<<Content="Remove Poiyomi"
+>>Content="Retirer Poiyomi"
+<<Text="Good to know"
+>>Text="À savoir"
+<<Text="VRChat tools (VRCFury, Avatar Optimizer, NDMF, PhysBones...) do not work in Somnium: unknown components are removed when the avatar is uploaded. Toggles and gestures are set up again in the Somnium avatar configuration. For hair and cloth movement, Somnium supports Dynamic Bone and Magica Cloth."
+>>Text="Les outils VRChat (VRCFury, Avatar Optimizer, NDMF, PhysBones...) ne marchent pas dans Somnium : les composants inconnus sont retirés à l'envoi de l'avatar. Les boutons (toggles) et les gestes se règlent à nouveau dans la configuration d'avatar de Somnium. Pour le mouvement des cheveux et des vêtements, Somnium accepte Dynamic Bone et Magica Cloth."
+<<"No project found. Click 'Other folder...' and choose the Unity project that contains your avatar."
+>>"Aucun projet trouvé. Clique sur « Autre dossier... » et choisis le projet Unity qui contient ton avatar."
+<<"Avatar Exporter $v is installed in this project."
+>>"Avatar Exporter $v est installé dans ce projet."
+<<'Reinstall Avatar Exporter'
+>>'Réinstaller Avatar Exporter'
+<<'Avatar Exporter is not installed in this project.'
+>>"Avatar Exporter n'est pas installé dans ce projet."
+<<'Install Avatar Exporter'
+>>'Installer Avatar Exporter'
+<<'No Somnium project yet. Create one in the Projects tab first.'
+>>"Pas encore de projet Somnium. Crée-en un dans l'onglet Projets."
+<<'Poiyomi Toon for URP is installed in this project.'
+>>'Poiyomi Toon pour URP est installé dans ce projet.'
+<<"Poiyomi Toon for URP $v is installed in this project."
+>>"Poiyomi Toon pour URP $v est installé dans ce projet."
+<<'Reinstall Poiyomi Toon for URP'
+>>'Réinstaller Poiyomi Toon pour URP'
+<<'Poiyomi Toon for URP is not installed in this project.'
+>>"Poiyomi Toon pour URP n'est pas installé dans ce projet."
+<<'Install Poiyomi Toon for URP'
+>>'Installer Poiyomi Toon pour URP'
+<<"Unity is starting with $Path"
+>>"Unity démarre avec $Path"
+<<'Choose the Unity project that contains your avatar (the folder that contains Assets)'
+>>'Choisis le projet Unity qui contient ton avatar (le dossier qui contient Assets)'
+<<'Downloading the Avatar Exporter from Somnium...'
+>>"Téléchargement d'Avatar Exporter depuis Somnium..."
+<<"Avatar Exporter $v installed. Open the project, then use the menu Tools > Somnium > Export Avatar."
+>>"Avatar Exporter $v installé. Ouvre le projet, puis utilise le menu Tools > Somnium > Export Avatar."
+<<'Looking for the latest Poiyomi Toon for URP...'
+>>'Recherche de la dernière version de Poiyomi Toon pour URP...'
+<<"Downloading Poiyomi Toon for URP: $pct%"
+>>"Téléchargement de Poiyomi Toon pour URP : $pct %"
+<<'Installing Poiyomi Toon for URP in the project...'
+>>'Installation de Poiyomi Toon pour URP dans le projet...'
+<<"Poiyomi Toon for URP $v installed. Open the project, then use the menu Somnium SDK > Avatar Converter and choose Poiyomi Toon in the Materials tab."
+>>"Poiyomi Toon pour URP $v installé. Ouvre le projet, puis utilise le menu Somnium SDK > Avatar Converter et choisis Poiyomi Toon dans l'onglet Materials."
+<<"Remove Poiyomi Toon for URP from this project?`n`n$p`n`nThe folder goes to the Recycle Bin. Materials that use Poiyomi will turn pink."
+>>"Retirer Poiyomi Toon pour URP de ce projet ?`n`n$p`n`nLe dossier part à la Corbeille. Les matériaux qui utilisent Poiyomi deviendront roses."
+<<$msg, 'Remove Poiyomi',
+>>$msg, 'Retirer Poiyomi',
+<<'Poiyomi Toon for URP removed from the project.'
+>>'Poiyomi Toon pour URP retiré du projet.'
